@@ -1,12 +1,13 @@
 <script>
-	/** Address search (OpenStreetMap Nominatim), limited to Canada. */
-	let { onselect } = $props();
+	/** Address search (OpenStreetMap Nominatim), limited to `countries` (default Canada). */
+	let { onselect, countries = 'ca' } = $props();
 
 	let query = $state('');
 	let busy = $state(false);
 	let message = $state('');
 
-	const NOMINATIM = 'https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=ca&limit=1&q=';
+	const nominatim = (q) =>
+		`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=${countries}&limit=1&q=${encodeURIComponent(q)}`;
 
 	async function search() {
 		const q = query.trim();
@@ -14,7 +15,7 @@
 		busy = true;
 		message = '';
 		try {
-			const results = await fetch(NOMINATIM + encodeURIComponent(q)).then((r) => r.json());
+			const results = await fetch(nominatim(q)).then((r) => r.json());
 			if (results.length) {
 				onselect(Number(results[0].lon), Number(results[0].lat));
 			} else {

@@ -1,0 +1,59 @@
+name: Preview on a fork
+
+# Publishes a branch to the GitHub Pages site of a *fork* of this repo, e.g.
+#   https://<your-username>.github.io/tariffs/mt/retaliatory
+# so work in progress can be shared without touching mappingtariffs.org.
+#
+# It never runs in schoolofcities/tariffs itself (see `if:` below): there, the
+# Pages site IS the live site, and only deploy.yml (on main) may publish to it.
+#
+# To use on a fork: Settings > Pages > Source: GitHub Actions, and
+# Settings > Environments > github-pages > allow the branch below to deploy.
+
+on:
+  push:
+    branches: [retaliatory-tariffs]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository_owner != 'schoolofcities'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        env:
+          # A fork's Pages site lives under /<repo-name>/
+          BASE_PATH: /${{ github.event.repository.name }}
+        run: npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -57,7 +57,13 @@
 		 * Results are cached on the dataset, and colours, circles and the tooltip
 		 * all read the cached array, so they can't disagree.
 		 */
-		derive = null
+		derive = null,
+		/** Starting view and re-centre target. Defaults to Canada (basemap.js). */
+		initialView = INITIAL_VIEW,
+		/** Countries the address search looks in (Nominatim country codes) */
+		searchCountries = 'ca',
+		/** Options for addBasemapLayers (basemap.js), e.g. { cities, censusDivisions } */
+		basemapOptions = {}
 	} = $props();
 
 	let container;
@@ -274,12 +280,12 @@
 			map = new maplibregl.Map({
 				container,
 				style: baseStyle(),
-				...INITIAL_VIEW,
+				...initialView,
 				attributionControl: { compact: true, customAttribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors' }
 			});
 			// top right (the location search is top left); re-centre stacks under the zoom buttons
 			map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
-			map.addControl(new RecentreControl(INITIAL_VIEW), 'top-right');
+			map.addControl(new RecentreControl(initialView), 'top-right');
 
 			// Globe when zoomed out, flat when zoomed in. Only touch the
 			// projection when crossing the threshold, not on every zoom tick.
@@ -305,7 +311,7 @@
 
 			map.on('load', () => {
 				collapseAttribution();
-				addBasemapLayers(map);
+				addBasemapLayers(map, basemapOptions);
 				addDataLayers();
 
 				map.on('mousemove', (e) => {
@@ -337,7 +343,7 @@
 	<div class="canvas" bind:this={container}></div>
 
 	<div class="search">
-		<LocationSearch onselect={(lon, lat) => flyTo(lon, lat)} />
+		<LocationSearch countries={searchCountries} onselect={(lon, lat) => flyTo(lon, lat)} />
 	</div>
 
 	{#if isLoading}

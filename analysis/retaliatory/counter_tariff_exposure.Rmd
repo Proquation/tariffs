@@ -1,0 +1,454 @@
+---
+title: "Counter-tariff exposure by U.S. county"
+output: html_document
+---
+
+This script estimates how many jobs in each U.S. county are in industries
+whose products face Canada's counter-tariffs. It gives two measures:
+
+* **weighted** (the measure to publish, same method as the Canada page):
+  jobs × the industry's tariffed exports to Canada ÷ its exports to the world.
+* **upper bound**: every job in an industry that has at least one tariffed
+  product counts as exposed.
+
+Put all input files in the same folder as this script, then click **Knit**
+(or run the chunks one by one).
+
+```{r setup, message = FALSE}
+library(tidyverse)
+library(readxl)
+library(sf)
+
+# ---- Input files (change names here if yours differ) ----
+f_tariffs   <- "counter_tariffs_current_2026-09-08.csv"     # Finance Canada list
+f_concord   <- "C616_HS10toNaics6_concord_202505.xlsx"      # StatCan HS10 -> NAICS Canada
+f_naics_ca  <- "naics-scian-2022-structure-v1-eng.csv"      # StatCan NAICS structure
+f_cimt      <- "cimt_imports_can_from_us.csv"               # CIMT: 2024 imports from US
+f_qcew      <- "2024.annual.singlefile.csv"                 # BLS QCEW 2024 annual
+f_geo       <- "county_exposure.geojson"                    # existing map file
+
+# Name for this tariff list. It becomes the prefix of the new map fields,
+# e.g. sep26_emp_w_pct. Re-run with another list and another name for
+# other scenarios.
+scenario <- "sep26"
+
+# Should suppressed QCEW cells be filled in from state totals? (Step 5)
+allocate_suppressed <- TRUE
+```
+
+## 1. Counter-tariff list
+
+```{r tariffs}
+# Read every column as text so codes keep their leading zeros (0402... not 402...)
+tariffs <- read_csv(f_tariffs, col_types = cols(.default = "c")) |>
+  distinct(hs8)
+
+nrow(tariffs)   # expect 648 for the Sep 8, 2026 list
+```
+
+## 2. HS10 → NAICS Canada concordance
+
+```{r concordance}
+concord <- read_excel(f_concord, skip = 6, col_types = "text") |>
+  filter(`HS10 End Date` == "999912") |>            # current codes only
+  transmute(hs10     = `HS10 Code`,
+            hs8      = str_sub(hs10, 1, 8),         # Canadian tariff item
+            naics_ca = `NAICS 6 Code`) |>
+  filter(!str_starts(naics_ca, "41"),               # drop wholesale
+         naics_ca != "000000") |>                   # drop unallocated
+  mutate(tariffed = hs8 %in% tariffs$hs8)
+
+# Check: every tariff item should match at least one HS10 line
+anti_join(tariffs, concord, by = "hs8")             # should be 0 rows
+```
+
+## 3. NAICS Canada → U.S. industry codes
+
+NAICS Canada and U.S. NAICS share most codes. The StatCan structure file marks
+each code with a superscript: blank (same in all 3 countries) or `US` (same
+in Canada and the U.S.) means the code works in QCEW. `CAN` or `MEX` means
+Canada-only, so we move up to the parent code until we reach one the U.S. shares.
+
+```{r crosswalk}
+naics_ca <- read_csv(f_naics_ca, col_types = cols(.default = "c")) |>
+  transmute(code = Code, parent = Parent,
+            comparable = replace_na(Superscript, "") %in% c("", "US"))
+
+parent_of     <- set_names(naics_ca$parent, naics_ca$code)
+is_comparable <- set_names(naics_ca$comparable, naics_ca$code)
+
+# Walk up the hierarchy until we hit a code the U.S. shares
+climb <- function(code) {
+  if (!code %in% names(is_comparable)) return(NA_character_)  # unknown code
+  if (is_comparable[[code]] || is.na(parent_of[[code]])) return(code)
+  climb(parent_of[[code]])
+}
+
+xwalk <- tibble(naics_ca = unique(concord$naics_ca)) |>
+  mutate(us_code = map_chr(naics_ca, climb))
+
+# If one code moved up to a parent (e.g. 31161), all its siblings must move
+# up too. Otherwise jobs would be counted twice (parent + child).
+repeat {
+  lifted <- unique(xwalk$us_code[xwalk$us_code != xwalk$naics_ca])
+  new_code <- map_chr(xwalk$us_code, \(u) {
+    p <- lifted[str_starts(u, lifted) & u != lifted]
+    if (length(p) > 0) p[which.min(nchar(p))] else u
+  })
+  if (identical(new_code, xwalk$us_code)) break
+  xwalk$us_code <- new_code
+}
+
+filter(xwalk, is.na(us_code))           # codes to fix by hand (should be few or none)
+count(xwalk, digits = nchar(us_code))   # how many land at 6, 5, 4 digits
+
+concord <- concord |> left_join(xwalk, by = "naics_ca") |> filter(!is.na(us_code))
+```
+
+## 4. Tariffed share of each industry's trade (CIMT)
+
+For each U.S. industry: value of 2024 Canadian imports from the U.S. that are
+tariffed ÷ value of all its imports.
+
+```{r cimt}
+# skip = 1 skips the "Imports" title line. The 3 citation lines at the bottom
+# cause a harmless "parsing issues" warning and are dropped by the filter.
+cimt <- read_csv(f_cimt, skip = 1, col_types = cols(.default = "c")) |>
+  filter(str_detect(Period, "^\\d{4}-")) |>                       # drop footer lines
+  transmute(hs10  = str_remove_all(str_extract(Commodity, "^[\\d.]+"), "\\."),
+            value = as.numeric(`Value ($)`))
+
+sum(cimt$value) / 1e9     # total imports from the U.S., C$ billions (~378 for 2024)
+
+industry <- concord |>
+  left_join(cimt, by = "hs10") |>
+  mutate(value = replace_na(value, 0)) |>
+  group_by(us_code) |>
+  summarise(any_tariffed   = any(tariffed),
+            value_total    = sum(value),
+            value_tariffed = sum(value[tariffed]),
+            .groups = "drop") |>
+  mutate(share_tariffed = if_else(value_total > 0, value_tariffed / value_total, 0)) |>
+  filter(any_tariffed)
+
+# Most exposed industries by tariffed trade
+industry |> arrange(desc(value_tariffed)) |> head(15)
+```
+
+### Weight by export intensity (same method as the Canada page)
+
+The Canada page weights jobs by tariffed exports to the U.S. ÷ exports to the
+world. The mirror here is tariffed exports to Canada ÷ U.S. exports to the
+world, which is the tariffed share above × the share of the industry's
+exports that go to Canada (from the Census trade API).
+
+Needs a free key from https://api.census.gov/data/key_signup.html saved in
+`.Renviron` as `CENSUS_API_KEY=...` (restart R after adding it). The results
+are saved to `us_exports_2024.csv`, so the API is only called once.
+
+```{r export_intensity}
+f_exports <- "us_exports_2024.csv"
+
+# Exports to Canada and to the world for one industry code (2024 total, US$)
+get_one <- function(code) {
+  q <- function(extra) {
+    url <- paste0("https://api.census.gov/data/timeseries/intltrade/exports/naics",
+                  "?get=NAICS,ALL_VAL_YR&time=2024-12&NAICS=", code, extra,
+                  "&key=", Sys.getenv("CENSUS_API_KEY"))
+    txt <- tryCatch(paste(readLines(url, warn = FALSE), collapse = ""), error = \(e) "")
+    if (txt == "" || startsWith(txt, "<")) return(NA_real_)
+    as.numeric(jsonlite::fromJSON(txt)[2, 2])
+  }
+  Sys.sleep(0.2)
+  tibble(us_code = code, canada = q("&CTY_CODE=1220"), world = q(""))
+}
+
+if (file.exists(f_exports)) {
+  exports <- read_csv(f_exports, col_types = cols(us_code = "c"))
+} else {
+  exports <- map(industry$us_code, get_one, .progress = TRUE) |> list_rbind()
+  # Codes the API doesn't publish: use the parent code (one digit shorter)
+  missing <- exports |> filter(is.na(world)) |> pull(us_code)
+  if (length(missing) > 0) {
+    parents <- map(str_sub(missing, 1, -2), get_one) |> list_rbind() |>
+      mutate(us_code = missing)
+    exports <- exports |> filter(!is.na(world)) |> bind_rows(parents)
+  }
+  write_csv(exports, f_exports)
+}
+
+industry <- industry |>
+  left_join(exports, by = "us_code") |>
+  mutate(canada_share = canada / world,
+         share_tariffed_canada_only = share_tariffed,         # old weight, for reference
+         share_tariffed = share_tariffed * canada_share)      # Canada-style weight
+
+# Any industry still without export data: fix by hand in us_exports_2024.csv
+filter(industry, is.na(share_tariffed)) |> select(us_code, value_tariffed)
+stopifnot(!any(is.na(industry$share_tariffed)))
+
+industry |> select(us_code, share_tariffed_canada_only, canada_share, share_tariffed) |>
+  arrange(desc(share_tariffed)) |> head(15)
+```
+
+## 5. County employment (QCEW)
+
+```{r qcew}
+# Only read the columns we need: the full file is ~500 MB
+qcew <- read_csv(f_qcew, col_types = cols(.default = "c"),
+                 col_select = c(area_fips, own_code, industry_code, agglvl_code,
+                                disclosure_code, annual_avg_estabs, annual_avg_emplvl)) |>
+  mutate(emp    = as.numeric(annual_avg_emplvl),
+         estabs = as.numeric(annual_avg_estabs),
+         # blank disclosure codes are read as NA; "N" means suppressed
+         suppressed = coalesce(disclosure_code == "N", FALSE))
+
+# Real counties only: 5 digits, not "xx000" (statewide) or "xx999" (unknown)
+is_county <- \(f) str_detect(f, "^\\d{5}$") & !str_ends(f, "000") & !str_ends(f, "999")
+
+# Denominator: all jobs in the county (all ownerships, all industries)
+county_total <- qcew |>
+  filter(agglvl_code == "70", own_code == "0", is_county(area_fips)) |>
+  select(area_fips, all_emp_2024 = emp)
+
+# Private jobs in the tariffed industries, by county (agglvl 74-78 = sector to 6-digit)
+county_ind <- qcew |>
+  filter(own_code == "5", agglvl_code %in% as.character(74:78),
+         is_county(area_fips), industry_code %in% industry$us_code)
+
+# Industry codes QCEW doesn't publish at county level (fix by moving up a digit)
+setdiff(industry$us_code, county_ind$industry_code)
+
+# How much is hidden by suppression?
+county_ind |> summarise(cells = n(), suppressed_cells = sum(suppressed))
+```
+
+### Fill in suppressed cells (optional)
+
+QCEW hides jobs in small cells (they show as 0). This takes the statewide
+total for each industry, subtracts what the counties show, and shares the
+rest among the suppressed counties by number of establishments. (The state
+total also includes jobs with no county, so this slightly overstates.)
+
+Then two caps keep the filled-in jobs realistic: they can't exceed what's
+left of the county's published 3-digit industry total, or of its total
+private jobs.
+
+```{r suppression}
+if (allocate_suppressed) {
+
+  # County private jobs and establishments (for average size and the final cap)
+  county_priv <- qcew |>
+    filter(agglvl_code == "71", own_code == "5", is_county(area_fips)) |>
+    transmute(area_fips,
+              avg_size = if_else(estabs > 0, emp / estabs, NA),
+              priv_cap = if_else(suppressed, NA, emp))
+
+  # Statewide totals for each industry
+  state_ind <- qcew |>
+    filter(own_code == "5", agglvl_code %in% as.character(54:58),
+           str_ends(area_fips, "000"), area_fips != "US000",
+           industry_code %in% industry$us_code, !suppressed) |>
+    transmute(state = str_sub(area_fips, 1, 2), industry_code, state_emp = emp)
+
+  # Step A: fill in suppressed cells, weighted by establishments x average size
+  county_ind <- county_ind |>
+    left_join(county_priv, by = "area_fips") |>
+    mutate(state = str_sub(area_fips, 1, 2),
+           wt    = estabs * replace_na(avg_size, 1)) |>
+    group_by(state, industry_code) |>
+    mutate(shown_emp = sum(emp[!suppressed]),
+           hid_wt    = sum(wt[suppressed])) |>
+    ungroup() |>
+    left_join(state_ind, by = c("state", "industry_code")) |>
+    mutate(emp = if_else(suppressed & !is.na(state_emp) & hid_wt > 0,
+                         pmax(state_emp - shown_emp, 0) * wt / hid_wt,
+                         emp))
+
+  # Step B: cap at the county's published 3-digit industry total
+  sub3 <- qcew |>
+    filter(own_code == "5", agglvl_code == "75", is_county(area_fips), !suppressed) |>
+    transmute(area_fips, p3 = industry_code, cap3 = emp)
+
+  county_ind <- county_ind |>
+    mutate(p3 = str_sub(industry_code, 1, 3)) |>
+    left_join(sub3, by = c("area_fips", "p3")) |>
+    group_by(area_fips, p3) |>
+    mutate(room  = cap3 - sum(emp[!suppressed]),
+           alloc = sum(emp[suppressed]),
+           emp   = if_else(suppressed & !is.na(cap3) & alloc > room,
+                           emp * pmax(room, 0) / alloc, emp)) |>
+    ungroup()
+
+  # Step C: cap at the county's total private jobs
+  county_ind <- county_ind |>
+    group_by(area_fips) |>
+    mutate(room  = priv_cap - sum(emp[!suppressed]),
+           alloc = sum(emp[suppressed]),
+           emp   = if_else(suppressed & !is.na(priv_cap) & alloc > room,
+                           emp * pmax(room, 0) / alloc, emp)) |>
+    ungroup() |>
+    select(area_fips, industry_code, suppressed, estabs, emp)
+
+  # How many jobs were filled in? (report this in the methodology)
+  county_ind |> filter(suppressed) |> summarise(jobs_allocated = sum(emp))
+}
+```
+
+## 6. Exposure by county
+
+```{r exposure}
+county <- county_ind |>
+  left_join(industry, by = c("industry_code" = "us_code")) |>
+  group_by(area_fips) |>
+  summarise(emp_w_imputed = sum((emp * share_tariffed)[suppressed]),  # part that was filled in
+            emp_w = sum(emp * share_tariffed),     # weighted by tariffed trade share
+            emp   = sum(emp),                      # flag: all jobs in exposed industries
+                                                   # (emp last: this line overwrites emp)
+            any_suppressed = any(suppressed),
+            .groups = "drop") |>
+  right_join(county_total, by = "area_fips") |>
+  mutate(across(c(emp, emp_w, emp_w_imputed), \(x) replace_na(x, 0)),
+         any_suppressed = replace_na(any_suppressed, FALSE),
+         # backstop: exposed jobs can never exceed all jobs
+         emp   = pmin(emp, all_emp_2024),
+         emp_w = pmin(emp_w, all_emp_2024),
+         # share of the weighted estimate that comes from filled-in cells
+         share_imputed = if_else(emp_w > 0, pmin(emp_w_imputed / emp_w, 1), 0),
+         emp_pct   = if_else(all_emp_2024 > 0, emp   / all_emp_2024, NA),
+         emp_w_pct = if_else(all_emp_2024 > 0, emp_w / all_emp_2024, NA)) |>
+  select(-emp_w_imputed)
+
+# Checks
+summary(county$emp_w_pct)
+filter(county, emp > all_emp_2024)        # should be 0 rows
+county |> arrange(desc(emp_w)) |> head(20)
+```
+
+## 7. Save this scenario's results
+
+```{r write}
+write_csv(county,   paste0("county_exposure_", scenario, ".csv"))
+write_csv(industry, paste0("industry_shares_", scenario, ".csv"))
+```
+
+## 8. Build the map data for the website
+
+The map uses the same engine as the Canada exposure map: county shapes come
+from a tile file (built once, step 9) and the values come from a small lookup
+file, `counties.json`, joined on the county FIPS code. This step writes that
+lookup file. It combines every `county_exposure_<scenario>.csv` in the folder,
+so run the script once per tariff list first.
+
+Columns per scenario (e.g. `sep26_pct`):
+
+| column | meaning |
+|---|---|
+| `<s>_pct` | export-weighted exposed jobs ÷ all jobs (fraction, 0.01 = 1%) |
+| `<s>_jobs` | export-weighted exposed jobs |
+| `<s>_pct_max` | upper bound ÷ all jobs |
+| `<s>_jobs_max` | upper bound: all jobs in industries with any tariffed product |
+| `<s>_imputed` | share of `<s>_jobs` filled in from state totals (suppressed cells) |
+
+Plus `all_emp` (all jobs, 2024) and `rep_margin` (2024 presidential margin,
+Republican minus Democratic share).
+
+```{r web}
+# State abbreviations by FIPS code, for labels like "Madison County, AL"
+state_abbr <- c(
+  "01"="AL","02"="AK","04"="AZ","05"="AR","06"="CA","08"="CO","09"="CT","10"="DE",
+  "11"="DC","12"="FL","13"="GA","15"="HI","16"="ID","17"="IL","18"="IN","19"="IA",
+  "20"="KS","21"="KY","22"="LA","23"="ME","24"="MD","25"="MA","26"="MI","27"="MN",
+  "28"="MS","29"="MO","30"="MT","31"="NE","32"="NV","33"="NH","34"="NJ","35"="NM",
+  "36"="NY","37"="NC","38"="ND","39"="OH","40"="OK","41"="OR","42"="PA","44"="RI",
+  "45"="SC","46"="SD","47"="TN","48"="TX","49"="UT","50"="VT","51"="VA","53"="WA",
+  "54"="WV","55"="WI","56"="WY","72"="PR")
+
+# "County", "Parish" or "city", so the tooltip doesn't call everything a county
+county_label <- function(fips, name) {
+  st <- str_sub(fips, 1, 2)
+  suffix <- case_when(
+    st == "22"                                       ~ " Parish",
+    st %in% c("02", "11", "72")                      ~ "",        # AK areas, DC, PR
+    fips == "32510"                                  ~ "",        # Carson City
+    (st == "51" & as.integer(str_sub(fips, 3)) >= 500) |
+      fips %in% c("24510", "29510")                  ~ " city",   # independent cities
+    TRUE                                             ~ " County")
+  paste0(name, suffix, ", ", state_abbr[st])
+}
+
+# Results of every scenario run so far, one column set per scenario
+runs <- list.files(pattern = "^county_exposure_.+\\.csv$")
+runs   # check these are the scenarios you want on the map
+
+results <- map(runs, \(f) {
+  d <- read_csv(f, col_types = cols(area_fips = "c"), show_col_types = FALSE)
+  if (!"share_imputed" %in% names(d)) d$share_imputed <- NA   # older runs
+  d |> mutate(scen = str_match(f, "^county_exposure_(.+)\\.csv$")[, 2])
+}) |> list_rbind()
+
+wide <- results |>
+  transmute(area_fips, scen,
+            pct      = round(emp_w_pct, 5),
+            jobs     = round(emp_w),
+            pct_max  = round(emp_pct, 5),
+            jobs_max = round(emp),
+            imputed  = round(share_imputed, 2)) |>
+  pivot_wider(names_from = scen, values_from = c(pct, jobs, pct_max, jobs_max, imputed),
+              names_glue = "{scen}_{.value}")
+
+all_emp <- results |> distinct(area_fips, all_emp = all_emp_2024)
+
+counties <- st_read(f_geo, quiet = TRUE) |>
+  filter(!str_sub(area_fips, 1, 2) %in% c("60", "66", "69", "78"))   # territories: no data
+
+# A point inside each county, for the "Total" (circle) view
+pts <- counties |>
+  st_transform(5070) |>                       # equal-area projection for the US
+  st_point_on_surface() |>
+  st_transform(4326) |>
+  st_coordinates()
+
+lookup <- counties |>
+  st_drop_geometry() |>
+  transmute(area_fips,
+            name = county_label(area_fips, NAME),
+            rep_margin = round(rep_margin, 4),
+            lon = round(pts[, 1], 5), lat = round(pts[, 2], 5)) |>
+  left_join(all_emp, by = "area_fips") |>
+  left_join(wide,    by = "area_fips")
+
+# Same layout as the Canada lookup files: ids, names, points, then one array per column
+value_cols <- setdiff(names(lookup), c("area_fips", "name", "lon", "lat"))
+out <- list(ids   = lookup$area_fips,
+            names = lookup$name,
+            lon   = lookup$lon,
+            lat   = lookup$lat,
+            cols  = map(set_names(value_cols), \(c) lookup[[c]]))
+
+dir.create("web", showWarnings = FALSE)
+write(jsonlite::toJSON(out, na = "null", digits = NA), "web/counties.json")
+file.size("web/counties.json") / 1e6   # MB
+value_cols
+```
+
+Copy `web/counties.json` to the site's `static/data/retaliatory/` folder.
+
+## 9. County shapes for the map (only when the boundaries change)
+
+The tile file with the county shapes is already in the site at
+`static/tiles/retaliatory/us-counties.pmtiles`. Rebuild it only if the
+boundaries change (e.g. a new county vintage). This writes the shapes with
+just the FIPS code; then run [tippecanoe](https://github.com/felt/tippecanoe)
+from a terminal (same tool the Canada maps use):
+
+```
+tippecanoe -o us-counties.pmtiles -l counties -Z2 -z10 \
+  --detect-shared-borders --simplification=4 --force web/counties_geometry.geojson
+```
+
+```{r geometry, eval = FALSE}
+counties |>
+  select(area_fips) |>
+  st_write("web/counties_geometry.geojson", delete_dsn = TRUE, quiet = TRUE)
+```

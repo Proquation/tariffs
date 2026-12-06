@@ -27,7 +27,13 @@
 		formatBreak,
 		byline,
 		controls,
-		notes
+		notes,
+		/** optional starting view, see AreaMap (default: Canada) */
+		initialView = undefined,
+		/** optional address-search countries, see AreaMap (default: Canada) */
+		searchCountries = undefined,
+		/** optional basemap options, see AreaMap */
+		basemapOptions = undefined
 	} = $props();
 
 	let hovered = $state(null);
@@ -65,7 +71,7 @@
 	</aside>
 
 	<div class="map">
-		<AreaMap {geographies} {view} {format} {derive} bind:hovered />
+		<AreaMap {geographies} {view} {format} {derive} {initialView} {searchCountries} {basemapOptions} bind:hovered />
 	</div>
 </div>
 

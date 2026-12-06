@@ -133,14 +133,17 @@ function syncDedupedPlaces(map) {
 	});
 }
 
-/** Add overlay sources + layers on top of baseStyle(). Call once, in map.on('load'). */
-export function addBasemapLayers(map, { censusDivisions = true } = {}) {
+/**
+ * Add overlay sources + layers on top of baseStyle(). Call once, in map.on('load').
+ * `cities`: the city-label file in static/data/geo/ (Canada by default).
+ */
+export function addBasemapLayers(map, { censusDivisions = true, cities = 'populated-places-canada.geojson' } = {}) {
 	const geo = (f) => `${base}/data/geo/${f}`;
 
 	map.addSource('ne_lakes', { type: 'geojson', data: geo('ne_50m_lakes.geojson') });
 	map.addSource('province_lines', { type: 'geojson', data: geo('province-state-lines.geojson') });
 	map.addSource('province_points', { type: 'geojson', data: geo('province-points.geojson') });
-	map.addSource('city_names', { type: 'geojson', data: geo('populated-places-canada.geojson') });
+	map.addSource('city_names', { type: 'geojson', data: geo(cities) });
 	map.addSource('place_labels_dedup', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
 	if (censusDivisions) {
 		map.addSource('census_divisions', { type: 'vector', url: `pmtiles://${base}/tiles/census-divisions.pmtiles` });
