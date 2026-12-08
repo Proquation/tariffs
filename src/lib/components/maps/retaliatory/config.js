@@ -14,7 +14,7 @@
 //   <list>_imputed                    share of <list>_jobs filled in from state totals
 //   all_emp, rep_margin               all jobs (2024); 2024 presidential margin
 import { base } from '$app/paths';
-import { GRADUATED_COLOURS, GRADUATED_SIZES, formatPercent, formatCount } from '../exposure/config.js';
+import { GRADUATED_COLOURS, formatPercent, formatCount } from '../exposure/config.js';
 
 // Legend ticks: up to two decimals for small percents (0.25%), as integers for counts
 const formatBreak = (metric) => (b) =>
@@ -66,7 +66,8 @@ export const LAYERS = [
 		value: 'politics',
 		label: '2024 vote',
 		column: 'rep_margin',
-		breaks: [-0.3, -0.1, 0.1, 0.3]
+		// split at 0 (no neutral class): D+20+, D 0-20, R 0-20, R 20-50, R+50+
+		breaks: [-0.2, 0, 0.2, 0.5]
 	}
 ];
 
@@ -75,8 +76,13 @@ export const METRICS = [
 	{ value: 'count', label: 'Total' }
 ];
 
-// Democratic blue -> even -> Republican red
-export const POLITICS_COLOURS = ['#0055A4', '#89a9d1', '#f2f2f2', '#d08080', '#E81B23'];
+// Democratic blue | Republican red, darker = wider margin
+export const POLITICS_COLOURS = ['#0055A4', '#6b9bd6', '#ec8a8a', '#E81B23', '#9b0a10'];
+
+// Circle sizes for the Total view. Smaller than the Canadian map's
+// (GRADUATED_SIZES = [5, 9, 15, 24, 34]): at national zoom only the two largest
+// classes are drawn, and U.S. metros sit much closer together.
+export const US_SIZES = [5, 9, 13, 17, 23];
 
 export const DEFAULTS = { list: LISTS[0].code, layer: 'weighted', metric: 'percent' };
 
@@ -93,8 +99,8 @@ export function resolveSelection({ list, layer, metric }) {
 			layer: lay,
 			description: '2024 presidential election margin (Republican minus Democratic share of the vote)',
 			format: (v) => (v == null ? 'No data' : margin(v)),
-			formatBreak: (b) => margin(b),
-			view: { geo: 'county', mode: 'fill', column: lay.column, breaks: lay.breaks, colours: POLITICS_COLOURS, sizes: GRADUATED_SIZES }
+			formatBreak: (b) => (b === 0 ? 'Even' : `${b > 0 ? 'R' : 'D'}+${Math.round(Math.abs(b) * 100)}`),
+			view: { geo: 'county', mode: 'fill', column: lay.column, breaks: lay.breaks, colours: POLITICS_COLOURS, sizes: US_SIZES }
 		};
 	}
 
@@ -112,7 +118,7 @@ export function resolveSelection({ list, layer, metric }) {
 			column: `${l.code}${lay.suffix[key]}`,
 			breaks: lay.breaks[key],
 			colours: GRADUATED_COLOURS,
-			sizes: GRADUATED_SIZES
+			sizes: US_SIZES
 		}
 	};
 }

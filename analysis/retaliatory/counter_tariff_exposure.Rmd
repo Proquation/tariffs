@@ -365,9 +365,14 @@ if (!file.exists(f_election)) {
   download.file(paste0("https://raw.githubusercontent.com/tonmcg/US_County_Level_Election_Results_08-24/",
                        "master/2024_US_County_Level_Presidential_Results.csv"), f_election)
 }
+# DC is reported by ward (codes 11001-11008): add the wards up into DC (11001).
 election <- read_csv(f_election, col_types = cols(county_fips = "c")) |>
-  transmute(area_fips  = str_pad(county_fips, 5, pad = "0"),
-            rep_margin = round(per_point_diff, 4))     # Republican minus Democratic share
+  mutate(area_fips = str_pad(county_fips, 5, pad = "0"),
+         area_fips = if_else(str_starts(area_fips, "11"), "11001", area_fips)) |>
+  group_by(area_fips) |>
+  summarise(across(c(votes_gop, votes_dem, total_votes), sum), .groups = "drop") |>
+  transmute(area_fips,
+            rep_margin = round((votes_gop - votes_dem) / total_votes, 4))   # Republican minus Democratic share
 
 # Results of every scenario run so far, one column set per scenario
 runs <- list.files(pattern = "^county_exposure_.+\\.csv$")
