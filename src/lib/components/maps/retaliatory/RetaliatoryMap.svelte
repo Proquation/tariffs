@@ -80,8 +80,9 @@
 		</ul>
 		<p>
 			Note: the U.S. Bureau of Labor Statistics withholds employment for many small county-industry cells. These are
-			estimated from state totals, so values for small counties are approximate. Counties in Connecticut are shown as
-			no data because employment there is published by planning region. Automobiles are included in full, although
+			estimated from state totals, so values for small counties are approximate. Connecticut is shown by its nine
+			planning regions, which replaced its counties in federal statistics in 2022. Alaska and Puerto Rico have no
+			county-level election results. Automobiles are included in full, although
 			Canada's counter-tariff on vehicles applies only to non-CUSMA-compliant vehicles and content, so exposure in
 			auto-producing counties is overstated.
 		</p>
@@ -94,7 +95,14 @@
 			<li>Canadian International Merchandise Trade Web Application, 2024 imports from the U.S. (Statistics Canada Catalogue No. 71-607-X2021004)</li>
 			<li>U.S. international trade in goods by NAICS, 2024 exports (U.S. Census Bureau)</li>
 			<li>Quarterly Census of Employment and Wages, 2024 annual averages (U.S. Bureau of Labor Statistics)</li>
-			<li>2024 presidential election results by county</li>
+			<li>County boundaries, 2024 cartographic boundary file (U.S. Census Bureau)</li>
+			<li>
+				2024 presidential election results by county (<a
+					href="https://github.com/tonmcg/US_County_Level_Election_Results_08-24"
+					target="_blank"
+					rel="noopener">tonmcg/US_County_Level_Election_Results_08-24</a
+				>)
+			</li>
 		</ul>
 		<p>
 			Methods and code:

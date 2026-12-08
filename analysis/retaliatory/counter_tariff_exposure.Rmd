@@ -25,7 +25,8 @@ f_concord   <- "C616_HS10toNaics6_concord_202505.xlsx"      # StatCan HS10 -> NA
 f_naics_ca  <- "naics-scian-2022-structure-v1-eng.csv"      # StatCan NAICS structure
 f_cimt      <- "cimt_imports_can_from_us.csv"               # CIMT: 2024 imports from US
 f_qcew      <- "2024.annual.singlefile.csv"                 # BLS QCEW 2024 annual
-f_geo       <- "county_exposure.geojson"                    # existing map file
+f_counties  <- "cb_2024_us_county_500k.zip"                # Census 2024 county boundaries
+f_election  <- "2024_US_County_Level_Presidential_Results.csv"  # 2024 vote by county (downloaded if missing)
 
 # Name for this tariff list. It becomes the prefix of the new map fields,
 # e.g. sep26_emp_w_pct. Re-run with another list and another name for
@@ -351,31 +352,22 @@ Columns per scenario (e.g. `sep26_pct`):
 | `<s>_imputed` | share of `<s>_jobs` filled in from state totals (suppressed cells) |
 
 Plus `all_emp` (all jobs, 2024) and `rep_margin` (2024 presidential margin,
-Republican minus Democratic share).
+Republican minus Democratic share, from
+[tonmcg/US_County_Level_Election_Results_08-24](https://github.com/tonmcg/US_County_Level_Election_Results_08-24)).
+County shapes and names come from the Census Bureau's 2024 cartographic
+boundary file (`cb_2024_us_county_500k.zip`, download from
+https://www2.census.gov/geo/tiger/GENZ2024/shp/).
 
 ```{r web}
-# State abbreviations by FIPS code, for labels like "Madison County, AL"
-state_abbr <- c(
-  "01"="AL","02"="AK","04"="AZ","05"="AR","06"="CA","08"="CO","09"="CT","10"="DE",
-  "11"="DC","12"="FL","13"="GA","15"="HI","16"="ID","17"="IL","18"="IN","19"="IA",
-  "20"="KS","21"="KY","22"="LA","23"="ME","24"="MD","25"="MA","26"="MI","27"="MN",
-  "28"="MS","29"="MO","30"="MT","31"="NE","32"="NV","33"="NH","34"="NJ","35"="NM",
-  "36"="NY","37"="NC","38"="ND","39"="OH","40"="OK","41"="OR","42"="PA","44"="RI",
-  "45"="SC","46"="SD","47"="TN","48"="TX","49"="UT","50"="VT","51"="VA","53"="WA",
-  "54"="WV","55"="WI","56"="WY","72"="PR")
-
-# "County", "Parish" or "city", so the tooltip doesn't call everything a county
-county_label <- function(fips, name) {
-  st <- str_sub(fips, 1, 2)
-  suffix <- case_when(
-    st == "22"                                       ~ " Parish",
-    st %in% c("02", "11", "72")                      ~ "",        # AK areas, DC, PR
-    fips == "32510"                                  ~ "",        # Carson City
-    (st == "51" & as.integer(str_sub(fips, 3)) >= 500) |
-      fips %in% c("24510", "29510")                  ~ " city",   # independent cities
-    TRUE                                             ~ " County")
-  paste0(name, suffix, ", ", state_abbr[st])
+# 2024 presidential results by county (Connecticut by planning region; Alaska
+# only by state house district, so Alaska has no county margin)
+if (!file.exists(f_election)) {
+  download.file(paste0("https://raw.githubusercontent.com/tonmcg/US_County_Level_Election_Results_08-24/",
+                       "master/2024_US_County_Level_Presidential_Results.csv"), f_election)
 }
+election <- read_csv(f_election, col_types = cols(county_fips = "c")) |>
+  transmute(area_fips  = str_pad(county_fips, 5, pad = "0"),
+            rep_margin = round(per_point_diff, 4))     # Republican minus Democratic share
 
 # Results of every scenario run so far, one column set per scenario
 runs <- list.files(pattern = "^county_exposure_.+\\.csv$")
@@ -399,11 +391,19 @@ wide <- results |>
 
 all_emp <- results |> distinct(area_fips, all_emp = all_emp_2024)
 
-counties <- st_read(f_geo, quiet = TRUE) |>
-  filter(!str_sub(area_fips, 1, 2) %in% c("60", "66", "69", "78"))   # territories: no data
+# 2024 county boundaries: same vintage as QCEW 2024, so Connecticut's planning
+# regions and Alaska's 2019 split line up. Territories other than PR: no data.
+counties <- st_read(paste0("/vsizip/", f_counties), quiet = TRUE) |>
+  st_transform(4326) |>
+  filter(!STATEFP %in% c("60", "66", "69", "78")) |>
+  transmute(area_fips = GEOID,
+            name = paste0(NAMELSAD, ", ", STUSPS))   # e.g. "Orleans Parish, LA"
+
+# Which counties have no exposure results? (should be only Kalawao, HI)
+counties |> st_drop_geometry() |> filter(!area_fips %in% all_emp$area_fips)
 
 # A point inside each county, for the "Total" (circle) view
-pts <- counties |>
+pts <- st_geometry(counties) |>
   st_transform(5070) |>                       # equal-area projection for the US
   st_point_on_surface() |>
   st_transform(4326) |>
@@ -411,12 +411,10 @@ pts <- counties |>
 
 lookup <- counties |>
   st_drop_geometry() |>
-  transmute(area_fips,
-            name = county_label(area_fips, NAME),
-            rep_margin = round(rep_margin, 4),
-            lon = round(pts[, 1], 5), lat = round(pts[, 2], 5)) |>
-  left_join(all_emp, by = "area_fips") |>
-  left_join(wide,    by = "area_fips")
+  mutate(lon = round(pts[, 1], 5), lat = round(pts[, 2], 5)) |>
+  left_join(election, by = "area_fips") |>
+  left_join(all_emp,  by = "area_fips") |>
+  left_join(wide,     by = "area_fips")
 
 # Same layout as the Canada lookup files: ids, names, points, then one array per column
 value_cols <- setdiff(names(lookup), c("area_fips", "name", "lon", "lat"))

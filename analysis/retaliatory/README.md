@@ -43,9 +43,10 @@ tariffed product) and the **2024 presidential margin**.
   (HS 8703/8704) are included in full, so auto counties are overstated.
 - **Not yet included:** businesses, employees by place of residence, tariff
   categories, metro-area rankings.
-- **Gaps:** Connecticut (QCEW uses planning regions since 2022; the map uses the
-  old counties), Valdez-Cordova AK, Kalawao HI. About 70 small counties have no
-  2024 election result in the source data.
+- **Geography:** 2024 county boundaries, the same vintage as QCEW 2024, so
+  Connecticut is shown by its 9 planning regions (county equivalents since
+  2022) and Alaska by its post-2019 areas. Kalawao, HI has no QCEW data.
+  Alaska and Puerto Rico have no county-level election results.
 
 ## Data sources
 
@@ -57,7 +58,8 @@ tariffed product) and the **2024 presidential margin**.
 | Canadian imports from the U.S., 2024, HS10 | [CIMT](https://www150.statcan.gc.ca/n1/pub/71-607-x/2021004/imp-eng.htm) | Data extraction, HS10, Annual, Country = United States |
 | U.S. exports by NAICS, 2024 | [Census international trade API](https://api.census.gov/data/timeseries/intltrade/exports/naics) | Needs a free key in `.Renviron` (`CENSUS_API_KEY`); cached to `us_exports_2024.csv` |
 | County employment, 2024 | [BLS QCEW](https://www.bls.gov/cew/downloadable-data-files.htm) | CSVs → Single Files → Annual Averages (~500 MB, not in repo) |
-| County shapes, 2024 vote margin | `county_exposure.geojson` from the earlier version of this page | |
+| County boundaries, 2024 | [Census cartographic boundary files](https://www2.census.gov/geo/tiger/GENZ2024/shp/) | `cb_2024_us_county_500k.zip`; names (`NAMELSAD`) used as labels |
+| 2024 presidential results by county | [tonmcg/US_County_Level_Election_Results_08-24](https://github.com/tonmcg/US_County_Level_Election_Results_08-24) | Downloaded by the script; `per_point_diff` = Republican − Democratic share |
 
 ## Updating
 
