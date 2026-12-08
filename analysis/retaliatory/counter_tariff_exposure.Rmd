@@ -42,9 +42,20 @@ allocate_suppressed <- TRUE
 ```{r tariffs}
 # Read every column as text so codes keep their leading zeros (0402... not 402...)
 tariffs <- read_csv(f_tariffs, col_types = cols(.default = "c")) |>
-  distinct(hs8)
+  distinct(hs8) |>
+  # Sector of each tariffed product, from its HS chapter (first 2 digits).
+  # These codes become the map's sector options (e.g. sep26_steel_pct).
+  mutate(chapter = str_sub(hs8, 1, 2),
+         sector  = case_when(
+           chapter == "87"                       ~ "autos",     # vehicles and parts
+           chapter %in% c("72", "73")            ~ "steel",     # iron and steel, articles of
+           chapter == "76"                       ~ "alum",      # aluminum and articles of
+           chapter %in% c("84", "85", "86")      ~ "mach",      # machinery, appliances, electrical, rail
+           chapter %in% c("44", "47", "48", "49") ~ "wood",     # wood, pulp, paper, printed
+           TRUE                                  ~ "other"))    # food, clothing, plastics, furniture, tools...
 
-nrow(tariffs)   # expect 648 for the Sep 8, 2026 list
+nrow(tariffs)            # expect 648 for the Sep 8, 2026 list
+count(tariffs, sector)   # tariff lines per sector
 ```
 
 ## 2. HS10 → NAICS Canada concordance
@@ -57,7 +68,8 @@ concord <- read_excel(f_concord, skip = 6, col_types = "text") |>
             naics_ca = `NAICS 6 Code`) |>
   filter(!str_starts(naics_ca, "41"),               # drop wholesale
          naics_ca != "000000") |>                   # drop unallocated
-  mutate(tariffed = hs8 %in% tariffs$hs8)
+  mutate(tariffed = hs8 %in% tariffs$hs8,
+         sector   = tariffs$sector[match(hs8, tariffs$hs8)])   # NA if not tariffed
 
 # Check: every tariff item should match at least one HS10 line
 anti_join(tariffs, concord, by = "hs8")             # should be 0 rows
@@ -134,6 +146,24 @@ industry <- concord |>
 
 # Most exposed industries by tariffed trade
 industry |> arrange(desc(value_tariffed)) |> head(15)
+
+# The same, split by sector: tariffed trade in that sector's products only.
+# An industry can appear in several sectors (e.g. steel mills also make some
+# machinery parts); its sector shares add up to its total share above.
+industry_sector <- concord |>
+  left_join(cimt, by = "hs10") |>
+  mutate(value = replace_na(value, 0)) |>
+  group_by(us_code) |>
+  mutate(value_total = sum(value)) |>
+  filter(tariffed) |>
+  group_by(us_code, sector) |>
+  summarise(value_total    = first(value_total),
+            value_tariffed = sum(value),
+            .groups = "drop") |>
+  mutate(share_tariffed = if_else(value_total > 0, value_tariffed / value_total, 0))
+
+# Tariffed trade by sector, C$ billions (autos ~38, steel ~13 for 2024)
+industry_sector |> group_by(sector) |> summarise(bn = sum(value_tariffed) / 1e9) |> arrange(desc(bn))
 ```
 
 ### Weight by export intensity (same method as the Canada page)
@@ -190,6 +220,16 @@ stopifnot(!any(is.na(industry$share_tariffed)))
 
 industry |> select(us_code, share_tariffed_canada_only, canada_share, share_tariffed) |>
   arrange(desc(share_tariffed)) |> head(15)
+
+# Same Canada-style weight for each sector
+industry_sector <- industry_sector |>
+  left_join(select(industry, us_code, canada_share), by = "us_code") |>
+  mutate(share_tariffed = share_tariffed * canada_share)
+
+# Check: sector weights add up to each industry's total weight
+industry_sector |> group_by(us_code) |> summarise(w = sum(share_tariffed)) |>
+  left_join(select(industry, us_code, share_tariffed), by = "us_code") |>
+  filter(abs(w - share_tariffed) > 1e-9)      # should be 0 rows
 ```
 
 ## 5. County employment (QCEW)
@@ -299,8 +339,11 @@ if (allocate_suppressed) {
 ## 6. Exposure by county
 
 ```{r exposure}
-county <- county_ind |>
-  left_join(industry, by = c("industry_code" = "us_code")) |>
+# `weights`: one row per industry with us_code and share_tariffed. Run once for
+# all tariffed goods, then once per sector (step 7).
+exposure_for <- function(weights) {
+  county_ind |>
+  inner_join(weights, by = c("industry_code" = "us_code")) |>
   group_by(area_fips) |>
   summarise(emp_w_imputed = sum((emp * share_tariffed)[suppressed]),  # part that was filled in
             emp_w = sum(emp * share_tariffed),     # weighted by tariffed trade share
@@ -319,6 +362,9 @@ county <- county_ind |>
          emp_pct   = if_else(all_emp_2024 > 0, emp   / all_emp_2024, NA),
          emp_w_pct = if_else(all_emp_2024 > 0, emp_w / all_emp_2024, NA)) |>
   select(-emp_w_imputed)
+}
+
+county <- exposure_for(industry)
 
 # Checks
 summary(county$emp_w_pct)
@@ -331,6 +377,17 @@ county |> arrange(desc(emp_w)) |> head(20)
 ```{r write}
 write_csv(county,   paste0("county_exposure_", scenario, ".csv"))
 write_csv(industry, paste0("industry_shares_", scenario, ".csv"))
+write_csv(industry_sector, paste0("industry_sector_shares_", scenario, ".csv"))
+
+# One file per sector, e.g. county_exposure_sep26_steel.csv. The upper bound
+# for a sector counts every job in an industry with at least one tariffed
+# product in that sector, so sector upper bounds overlap and don't add up.
+for (s in unique(industry_sector$sector)) {
+  county_s <- exposure_for(filter(industry_sector, sector == s))
+  write_csv(county_s, paste0("county_exposure_", scenario, "_", s, ".csv"))
+  cat(s, ":", round(sum(county_s$emp_w)), "weighted jobs\n")
+}
+round(sum(county$emp_w))   # all goods: should equal the sum of the sectors
 ```
 
 ## 8. Build the map data for the website
@@ -341,7 +398,7 @@ file, `counties.json`, joined on the county FIPS code. This step writes that
 lookup file. It combines every `county_exposure_<scenario>.csv` in the folder,
 so run the script once per tariff list first.
 
-Columns per scenario (e.g. `sep26_pct`):
+Columns per scenario (e.g. `sep26_pct`, or `sep26_steel_pct` for one sector):
 
 | column | meaning |
 |---|---|
@@ -433,6 +490,17 @@ dir.create("web", showWarnings = FALSE)
 write(jsonlite::toJSON(out, na = "null", digits = NA), "web/counties.json")
 file.size("web/counties.json") / 1e6   # MB
 value_cols
+
+# Suggested legend breaks: county quantiles (60/80/90/97th percentile) of each
+# map column, rounded. Paste into `breaks` in
+# src/lib/components/maps/retaliatory/config.js if the colours look off.
+nice <- \(x) format(signif(x, 1), scientific = FALSE, drop0trailing = TRUE, trim = TRUE)
+for (sc in unique(results$scen)) {
+  b <- \(col, p) nice(quantile(lookup[[paste0(sc, "_", col)]], p, na.rm = TRUE))
+  cat(sprintf("%-14s pct: [%s]  jobs: [%s]  pct_max: [%s]  jobs_max: [%s]\n", sc,
+              toString(b("pct",      c(.6, .8, .9, .97))), toString(b("jobs",     c(.6, .8, .9, .97))),
+              toString(b("pct_max",  c(.6, .8, .9, .97))), toString(b("jobs_max", c(.6, .8, .9, .97)))))
+}
 ```
 
 Copy `web/counties.json` to the site's `static/data/retaliatory/` folder.

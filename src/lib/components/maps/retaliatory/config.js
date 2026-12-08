@@ -13,8 +13,12 @@
 //   <list>_pct_max, <list>_jobs_max   upper bound: every job in an exposed industry
 //   <list>_imputed                    share of <list>_jobs filled in from state totals
 //   all_emp, rep_margin               all jobs (2024); 2024 presidential margin
+// where <list> is a LISTS code: sep26 (all goods) or sep26_<sector> (one sector).
 import { base } from '$app/paths';
-import { GRADUATED_COLOURS, formatPercent, formatCount } from '../exposure/config.js';
+import { GRADUATED_COLOURS, formatCount } from '../exposure/config.js';
+
+// Sector values are often a few hundredths of a percent: two decimals below 1%
+const formatPercent = (v) => `${(Math.abs(v) * 100).toFixed(Math.abs(v) < 0.01 ? 2 : 1)}%`;
 
 // Legend ticks: up to two decimals for small percents (0.25%), as integers for counts
 const formatBreak = (metric) => (b) =>
@@ -22,9 +26,24 @@ const formatBreak = (metric) => (b) =>
 
 export const UPDATED = 'December 2026';
 
-// One entry per counter-tariff list the R script has been run for.
+// Dropdown order = array order. `code` is the column prefix in counties.json.
+// Sectors are groups of HS chapters, set in the R script (step 1).
+// `breaks` overrides the layer's legend breaks (see LAYERS) for that list.
+// PROVISIONAL: the sector breaks below are a first guess. After the next R run,
+// replace them with the suggested breaks the script prints at the end of step 8.
+const SECTOR_BREAKS = {
+	weighted: { percent: [0.0005, 0.001, 0.0025, 0.005], count: [5, 25, 100, 500] },
+	upper: { percent: [0.0025, 0.005, 0.01, 0.025], count: [25, 100, 500, 2500] }
+};
+const AS_OF = 'September 8, 2026';
 export const LISTS = [
-	{ code: 'sep26', label: 'Counter-tariffs in effect from September 8, 2026', asOf: 'September 8, 2026' }
+	{ code: 'sep26', label: 'All goods subject to tariffs (effective September 8, 2026)', subject: "Canada's counter-tariffs", asOf: AS_OF },
+	{ code: 'sep26_autos', label: 'Motor vehicles and parts', subject: "Canada's counter-tariffs on motor vehicles and parts", note: 'HS chapter 87.', asOf: AS_OF, breaks: SECTOR_BREAKS },
+	{ code: 'sep26_steel', label: 'Steel', subject: "Canada's counter-tariffs on steel and steel products", note: 'HS chapters 72–73: iron and steel, and articles of iron or steel.', asOf: AS_OF, breaks: SECTOR_BREAKS },
+	{ code: 'sep26_alum', label: 'Aluminum', subject: "Canada's counter-tariffs on aluminum and aluminum products", note: 'HS chapter 76.', asOf: AS_OF, breaks: SECTOR_BREAKS },
+	{ code: 'sep26_mach', label: 'Machinery, appliances and electrical', subject: "Canada's counter-tariffs on machinery, appliances and electrical goods", note: 'HS chapters 84–86: machinery, household appliances, electrical equipment and rail equipment.', asOf: AS_OF, breaks: SECTOR_BREAKS },
+	{ code: 'sep26_wood', label: 'Wood and paper', subject: "Canada's counter-tariffs on wood and paper products", note: 'HS chapters 44, 47–49: wood, pulp, paper and printed products.', asOf: AS_OF, breaks: SECTOR_BREAKS },
+	{ code: 'sep26_other', label: 'Food, clothing and other goods', subject: "Canada's counter-tariffs on food, clothing and other goods", note: 'All other tariffed products: dairy and food, clothing and carpets, cosmetics, plastics, tools, furniture, toys and more.', asOf: AS_OF, breaks: SECTOR_BREAKS }
 ];
 
 export const GEOGRAPHIES = {
@@ -109,14 +128,14 @@ export function resolveSelection({ list, layer, metric }) {
 	return {
 		list: l,
 		layer: lay,
-		description: `${lay.lead[key]} directly exposed to Canada's counter-tariffs (as of ${l.asOf})`,
+		description: `${lay.lead[key]} directly exposed to ${l.subject} (as of ${l.asOf})`,
 		format: (v) => (v == null ? 'No data' : isPercent ? formatPercent(v) : formatCount(v)),
 		formatBreak: formatBreak(metric),
 		view: {
 			geo: 'county',
 			mode: isPercent ? 'fill' : 'circle',
 			column: `${l.code}${lay.suffix[key]}`,
-			breaks: lay.breaks[key],
+			breaks: (l.breaks?.[lay.value] ?? lay.breaks)[key],
 			colours: GRADUATED_COLOURS,
 			sizes: US_SIZES
 		}

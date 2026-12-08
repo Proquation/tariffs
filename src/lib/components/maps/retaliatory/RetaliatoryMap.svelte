@@ -46,12 +46,15 @@
 
 	{#snippet controls()}
 		{#if LISTS.length > 1}
-			<label class="control-label" for="list-select">Select the counter-tariff list:</label>
+			<label class="control-label" for="list-select">Select the goods subject to Canada's counter-tariffs:</label>
 			<select id="list-select" bind:value={sel.list}>
 				{#each LISTS as l (l.code)}
 					<option value={l.code}>{l.label}</option>
 				{/each}
 			</select>
+			{#if selection.list.note}
+				<p class="control-note">{selection.list.note}</p>
+			{/if}
 		{/if}
 
 		<p class="control-label">Show:</p>
@@ -78,6 +81,11 @@
 			<li><b>Upper bound</b>: every job in an industry that makes at least one tariffed product.</li>
 			<li><b>2024 vote</b>: presidential election margin, for comparison.</li>
 		</ul>
+		<p>
+			Sectors group the tariffed products by HS chapter. Exposed jobs add up across sectors to the all-goods total. Upper
+			bounds do not: an industry that makes tariffed products in two sectors (steel mills that also make machinery
+			parts, say) counts in full in both.
+		</p>
 		<p>
 			Note: the U.S. Bureau of Labor Statistics withholds employment for many small county-industry cells. These are
 			estimated from state totals, so values for small counties are approximate. Connecticut is shown by its nine

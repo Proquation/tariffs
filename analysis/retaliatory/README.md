@@ -59,13 +59,17 @@ tariffed product) and the **2024 presidential margin**.
 | U.S. exports by NAICS, 2024 | [Census international trade API](https://api.census.gov/data/timeseries/intltrade/exports/naics) | Needs a free key in `.Renviron` (`CENSUS_API_KEY`); cached to `us_exports_2024.csv` |
 | County employment, 2024 | [BLS QCEW](https://www.bls.gov/cew/downloadable-data-files.htm) | CSVs → Single Files → Annual Averages (~500 MB, not in repo) |
 | County boundaries, 2024 | [Census cartographic boundary files](https://www2.census.gov/geo/tiger/GENZ2024/shp/) | `cb_2024_us_county_500k.zip`; names (`NAMELSAD`) used as labels |
-| 2024 presidential results by county | [tonmcg/US_County_Level_Election_Results_08-24](https://github.com/tonmcg/US_County_Level_Election_Results_08-24) | Downloaded by the script; `per_point_diff` = Republican − Democratic share |
+| 2024 presidential results by county | [tonmcg/US_County_Level_Election_Results_08-24](https://github.com/tonmcg/US_County_Level_Election_Results_08-24) | Downloaded by the script; DC wards summed; margin = (Republican − Democratic votes) ÷ all votes |
 
 ## Updating
 
 1. Put the inputs next to the script and knit it (one run per counter-tariff
-   list; set `scenario` and `f_tariffs` at the top).
+   list; set `scenario` and `f_tariffs` at the top). Each run also writes one
+   result per sector (`county_exposure_<scenario>_<sector>.csv`); sectors are
+   HS-chapter groups set in step 1.
 2. Copy `web/counties.json` to `static/data/retaliatory/`.
 3. Add the list to `LISTS` in `src/lib/components/maps/retaliatory/config.js`
-   (its code must match `scenario`).
+   (its code must match `scenario`; sector entries are `<scenario>_<sector>`).
+   Replace the provisional sector `breaks` with the suggested breaks the script
+   prints at the end of step 8.
 4. Only if county boundaries change: rebuild the tiles (step 9 of the script).
