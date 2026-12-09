@@ -63,7 +63,11 @@
 		/** Countries the address search looks in (Nominatim country codes) */
 		searchCountries = 'ca',
 		/** Options for addBasemapLayers (basemap.js), e.g. { cities, censusDivisions } */
-		basemapOptions = {}
+		basemapOptions = {},
+		/** Optional: called with the camera ({ center, zoom, bearing, pitch }) when the user moves the map */
+		oncamera = null,
+		/** Optional: called once the map has loaded */
+		onready = null
 	} = $props();
 
 	let container;
@@ -80,6 +84,7 @@
 	let hoverTarget = null; // { source, sourceLayer, id }
 	let pendingMouse = null;
 	let hoverFrame = 0;
+	let syncing = false; // true while setCamera() moves the map, so it isn't echoed back
 
 	const isLoading = $derived(!datasets[view.geo] && !loadError);
 
@@ -261,6 +266,29 @@
 		}
 	}
 
+	/** Current camera, for syncing another map to this one. */
+	export function getCamera() {
+		if (!map) return null;
+		return { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+	}
+
+	/** Jump to a camera without echoing it back through `oncamera`. */
+	export function setCamera(camera) {
+		if (!map || !camera) return;
+		syncing = true;
+		map.jumpTo(camera);
+		syncing = false;
+	}
+
+	/** Value and name of an area in the current view, e.g. to show it next to another map's hover. */
+	export function lookup(id) {
+		const data = datasets[view.geo];
+		if (!data || id == null) return null;
+		columnValues(data, view.column);
+		const i = data.index.get(id);
+		return { name: i === undefined ? null : (data.names?.[i] ?? null), value: valueOf(data, id, view.column) };
+	}
+
 	export function flyTo(lon, lat, zoom = 11) {
 		map?.flyTo({ center: [lon, lat], zoom, speed: 2, curve: 1, essential: true });
 	}
@@ -302,6 +330,9 @@
 				syncProjection();
 			});
 			map.on('zoom', syncProjection);
+			map.on('move', () => {
+				if (!syncing && oncamera) oncamera(getCamera());
+			});
 
 			// Attribution starts collapsed (just the (i) button). MapLibre opens the compact
 			// attribution by default; remove its 'show' class once it exists.
@@ -327,12 +358,18 @@
 				map.once('idle', () => Object.keys(geographies).forEach(requestData));
 
 				mapReady = true;
+				onready?.();
 				if (import.meta.env.DEV) window.__areaMap = { map, datasets: () => datasets, view: () => view };
 			});
 		})();
 
+		// Keep the canvas sized to its box (e.g. when a side-by-side map opens next to it)
+		const resizer = new ResizeObserver(() => map?.resize());
+		resizer.observe(container);
+
 		return () => {
 			destroyed = true;
+			resizer.disconnect();
 			cancelAnimationFrame(hoverFrame);
 			map?.remove();
 		};

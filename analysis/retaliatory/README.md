@@ -67,7 +67,10 @@ tariffed product) and the **2024 presidential margin**.
    list; set `scenario` and `f_tariffs` at the top). Each run also writes one
    result per sector (`county_exposure_<scenario>_<sector>.csv`); sectors are
    HS-chapter groups set in step 1.
-2. Copy `web/counties.json` to `static/data/retaliatory/`.
+2. Copy `web/counties.json` (and `web/msa.json`, for the metro rankings page
+   `/mt/retaliatory/rankings`) to `static/data/retaliatory/`. `msa.json` needs
+   the July 2023 CBSA delineation (`list1_2023.xlsx`, Census "List 1") and only
+   changes when the delineation does.
 3. Add the list to `LISTS` in `src/lib/components/maps/retaliatory/config.js`
    (its code must match `scenario`; sector entries are `<scenario>_<sector>`).
    Replace the provisional sector `breaks` with the suggested breaks the script

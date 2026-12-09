@@ -27,6 +27,7 @@ f_cimt      <- "cimt_imports_can_from_us.csv"               # CIMT: 2024 imports
 f_qcew      <- "2024.annual.singlefile.csv"                 # BLS QCEW 2024 annual
 f_counties  <- "cb_2024_us_county_500k.zip"                # Census 2024 county boundaries
 f_election  <- "2024_US_County_Level_Presidential_Results.csv"  # 2024 vote by county (downloaded if missing)
+f_msa       <- "list1_2023.xlsx"                            # OMB/Census July 2023 CBSA delineation (List 1)
 
 # Name for this tariff list. It becomes the prefix of the new map fields,
 # e.g. sep26_emp_w_pct. Re-run with another list and another name for
@@ -504,6 +505,38 @@ for (sc in unique(results$scen)) {
 ```
 
 Copy `web/counties.json` to the site's `static/data/retaliatory/` folder.
+
+### Metro areas for the rankings page
+
+Which counties make up each metropolitan statistical area (MSA), from the
+July 2023 delineation, the one QCEW uses from 2024 on (Connecticut by planning
+region). Download "List 1" from
+https://www.census.gov/geographies/reference-files/time-series/demo/metro-micro/delineation-files.html.
+The rankings page adds up the county values in `counties.json` for each metro,
+so this only needs re-running when the delineation changes.
+
+```{r msa}
+msa <- read_excel(f_msa, skip = 2, col_types = "text") |>
+  filter(!is.na(`FIPS County Code`),
+         `Metropolitan/Micropolitan Statistical Area` == "Metropolitan Statistical Area") |>
+  transmute(cbsa = `CBSA Code`,
+            name = `CBSA Title`,
+            area_fips = paste0(`FIPS State Code`, `FIPS County Code`))
+
+n_distinct(msa$cbsa)                         # 393 metros (incl. 6 in Puerto Rico)
+setdiff(msa$area_fips, lookup$area_fips)     # counties not on the map: should be none
+
+msa_out <- msa |>
+  group_by(cbsa, name) |>
+  summarise(counties = list(area_fips), .groups = "drop")
+
+write(jsonlite::toJSON(list(codes    = msa_out$cbsa,
+                            names    = msa_out$name,
+                            counties = msa_out$counties)),
+      "web/msa.json")
+```
+
+Copy `web/msa.json` to `static/data/retaliatory/` too.
 
 ## 9. County shapes for the map (only when the boundaries change)
 
