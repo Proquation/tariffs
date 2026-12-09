@@ -433,63 +433,15 @@ Assumptions:
   lies in one planning region; from CT Data Collaborative's 2022 tract
   crosswalk).
 
+Needs `lodes_flows.R` and `ct_tract_2020_to_planning_region.csv` (both in
+`analysis/retaliatory/`) next to this script.
+
 ```{r lodes, eval = use_lodes}
-options(timeout = 900)                       # big files: allow 15 min each
-dir.create(lodes_dir, showWarnings = FALSE)
-
-ct_xwalk <- read_csv(f_ct_xwalk, col_types = cols(.default = "c"))
-ct_region <- set_names(ct_xwalk$planning_region, ct_xwalk$tract_2020)
-
-# Block code (15 digits) -> county code; old Connecticut counties (090xx) -> planning region
-to_county <- function(block) {
-  cty <- str_sub(block, 1, 5)
-  old_ct <- str_starts(block, "090")
-  cty[old_ct] <- unname(ct_region[str_sub(block[old_ct], 1, 11)])
-  cty
-}
-
-# One state's flows, summed to county pairs. "main": home and work in the
-# state; "aux": work in the state, home in another state. Together they cover
-# every job located in the state. Falls back to earlier years if needed.
-state_flows <- function(st) {
-  read_part <- function(part) {
-    for (yr in lodes_year:(lodes_year - 5)) {
-      f <- file.path(lodes_dir, sprintf("%s_od_%s_JT00_%d.csv.gz", st, part, yr))
-      if (!file.exists(f)) {
-        url <- sprintf("https://lehd.ces.census.gov/data/lodes/LODES8/%s/od/%s_od_%s_JT00_%d.csv.gz",
-                       st, st, part, yr)
-        ok <- tryCatch(download.file(url, f, mode = "wb", quiet = TRUE) == 0,
-                       error = \(e) FALSE, warning = \(w) FALSE)
-        if (!ok) { unlink(f); next }
-      }
-      d <- read_csv(f, col_types = cols_only(w_geocode = "c", h_geocode = "c",
-                                             S000 = "d", SI01 = "d"))
-      return(d |> mutate(year = yr))
-    }
-    warning("No LODES file for ", st, " (", part, ") in ", lodes_year - 5, "-", lodes_year,
-            ": left out, see step 8")
-    NULL
-  }
-  od <- bind_rows(read_part("main"), read_part("aux"))
-  if (nrow(od) == 0) return(NULL)
-  od |>
-    group_by(w = to_county(w_geocode), h = to_county(h_geocode), year) |>
-    summarise(all = sum(S000), goods = sum(SI01), .groups = "drop")
-}
-
-f_flows <- "lodes_county_flows.csv"           # cached result
-if (file.exists(f_flows)) {
-  flows <- read_csv(f_flows, col_types = cols(w = "c", h = "c"))
-} else {
-  states <- tolower(c(state.abb, "DC"))
-  flows <- map(states, state_flows, .progress = TRUE) |> list_rbind()
-  write_csv(flows, f_flows)
-}
-
-count(flows, year)                            # mostly 2023, earlier years for states without it
-n_distinct(str_sub(flows$w, 1, 2))           # workplace states with flows: 51 minus any left out (AK)
-filter(flows, is.na(w) | is.na(h))            # unmatched Connecticut blocks: should be 0 rows
-sum(flows$all) / 1e6                          # jobs in LODES, millions (~150)
+# The work is in lodes_flows.R (same folder). If RStudio crashes here, run it
+# on its own from a terminal instead: `Rscript lodes_flows.R`. It saves each
+# state as it goes, so it can be restarted, and this chunk then just reads
+# the saved lodes_county_flows.csv.
+source("lodes_flows.R")
 ```
 
 ## 8. Build the map data for the website
