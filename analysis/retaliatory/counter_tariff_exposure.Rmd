@@ -424,7 +424,10 @@ Assumptions:
 * Exposed workers commute like all goods-producing workers of their
   workplace county (LODES has no finer industry detail on flows).
 * LODES counts jobs, not people: someone with two jobs counts twice.
-* Alaska and Michigan have no 2023 data: the latest earlier year is used.
+* Alaska and Michigan have no 2023 data: the latest earlier year is used, up
+  to 5 years back. A state with no LODES file in that window (Alaska) is left
+  out of the flows; step 8 then counts its exposed jobs as held by residents
+  of the same county (no commuting).
 * LODES uses 2020 census blocks, which carry Connecticut's old county codes:
   they are moved to the planning regions with `f_ct_xwalk` (every 2020 tract
   lies in one planning region; from CT Data Collaborative's 2022 tract
@@ -450,7 +453,7 @@ to_county <- function(block) {
 # every job located in the state. Falls back to earlier years if needed.
 state_flows <- function(st) {
   read_part <- function(part) {
-    for (yr in lodes_year:(lodes_year - 3)) {
+    for (yr in lodes_year:(lodes_year - 5)) {
       f <- file.path(lodes_dir, sprintf("%s_od_%s_JT00_%d.csv.gz", st, part, yr))
       if (!file.exists(f)) {
         url <- sprintf("https://lehd.ces.census.gov/data/lodes/LODES8/%s/od/%s_od_%s_JT00_%d.csv.gz",
@@ -463,9 +466,13 @@ state_flows <- function(st) {
                                              S000 = "d", SI01 = "d"))
       return(d |> mutate(year = yr))
     }
-    stop("No LODES file found for ", st, " (", part, ")")
+    warning("No LODES file for ", st, " (", part, ") in ", lodes_year - 5, "-", lodes_year,
+            ": left out, see step 8")
+    NULL
   }
-  bind_rows(read_part("main"), read_part("aux")) |>
+  od <- bind_rows(read_part("main"), read_part("aux"))
+  if (nrow(od) == 0) return(NULL)
+  od |>
     group_by(w = to_county(w_geocode), h = to_county(h_geocode), year) |>
     summarise(all = sum(S000), goods = sum(SI01), .groups = "drop")
 }
@@ -479,7 +486,8 @@ if (file.exists(f_flows)) {
   write_csv(flows, f_flows)
 }
 
-count(flows, year)                            # 2023, plus an earlier year for AK and MI
+count(flows, year)                            # mostly 2023, earlier years for states without it
+n_distinct(str_sub(flows$w, 1, 2))           # workplace states with flows: 51 minus any left out (AK)
 filter(flows, is.na(w) | is.na(h))            # unmatched Connecticut blocks: should be 0 rows
 sum(flows$all) / 1e6                          # jobs in LODES, millions (~150)
 ```
@@ -561,6 +569,16 @@ if (exists("flows")) {
     group_by(w) |> mutate(share = goods / sum(goods)) |> ungroup() |>
     filter(is.finite(share))
   all_res <- flows |> group_by(area_fips = h) |> summarise(all_res = sum(all))
+
+  # Counties with no LODES flows as a workplace (a state with no LODES file, e.g.
+  # Alaska): assume no commuting, i.e. exposed jobs stay in the county and its
+  # residents hold all its jobs.
+  no_flows <- setdiff(all_emp$area_fips, goods_share$w)
+  goods_share <- bind_rows(goods_share, tibble(w = no_flows, h = no_flows, share = 1))
+  all_res <- all_res |>
+    filter(!area_fips %in% no_flows) |>
+    bind_rows(all_emp |> filter(area_fips %in% no_flows) |> transmute(area_fips, all_res = all_emp))
+  length(no_flows)   # number of counties without flows
   job_cols <- str_subset(names(wide), "_jobs$")          # export-weighted jobs, every scenario
 
   home <- goods_share |>
