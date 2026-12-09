@@ -57,7 +57,8 @@ export const LISTS = [
 		asOf: AS_OF,
 		breaks: {
 			weighted: { percent: [0.0005, 0.001, 0.0025, 0.005], count: [5, 25, 100, 500] },
-			upper: { percent: [0.005, 0.01, 0.025, 0.05], count: [50, 200, 500, 2500] }
+			upper: { percent: [0.005, 0.01, 0.025, 0.05], count: [50, 200, 500, 2500] },
+			business: { percent: [0.0005, 0.001, 0.0025, 0.005], count: [1, 3, 5, 10] }
 		}
 	},
 	{
@@ -69,7 +70,8 @@ export const LISTS = [
 		asOf: AS_OF,
 		breaks: {
 			weighted: { percent: [0.001, 0.0025, 0.005, 0.01], count: [10, 50, 200, 1000] },
-			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [50, 250, 1000, 2500] }
+			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [50, 250, 1000, 2500] },
+			business: { percent: [0.001, 0.0025, 0.005, 0.01], count: [2, 5, 25, 100] }
 		}
 	},
 	{
@@ -81,7 +83,8 @@ export const LISTS = [
 		asOf: AS_OF,
 		breaks: {
 			weighted: { percent: [0.0001, 0.0005, 0.001, 0.0025], count: [2, 10, 50, 200] },
-			upper: { percent: [0.0025, 0.005, 0.01, 0.025], count: [25, 200, 500, 2000] }
+			upper: { percent: [0.0025, 0.005, 0.01, 0.025], count: [25, 200, 500, 2000] },
+			business: { percent: [0.001, 0.0025, 0.005, 0.0075], count: [1, 5, 10, 50] }
 		}
 	},
 	{
@@ -93,7 +96,8 @@ export const LISTS = [
 		asOf: AS_OF,
 		breaks: {
 			weighted: { percent: [0.0002, 0.0005, 0.001, 0.0025], count: [2, 10, 25, 100] },
-			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [100, 250, 1000, 2500] }
+			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [100, 250, 1000, 2500] },
+			business: { percent: [0.001, 0.0025, 0.005, 0.01], count: [2, 5, 25, 100] }
 		}
 	},
 	{
@@ -105,7 +109,8 @@ export const LISTS = [
 		asOf: AS_OF,
 		breaks: {
 			weighted: { percent: [0.0005, 0.001, 0.002, 0.005], count: [5, 20, 50, 250] },
-			upper: { percent: [0.005, 0.01, 0.02, 0.05], count: [50, 200, 500, 1000] }
+			upper: { percent: [0.005, 0.01, 0.02, 0.05], count: [50, 200, 500, 1000] },
+			business: { percent: [0.001, 0.0025, 0.005, 0.01], count: [2, 5, 25, 50] }
 		}
 	},
 	{
@@ -117,7 +122,8 @@ export const LISTS = [
 		asOf: AS_OF,
 		breaks: {
 			weighted: { percent: [0.001, 0.002, 0.005, 0.01], count: [10, 50, 100, 500] },
-			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [100, 500, 1000, 5000] }
+			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [100, 500, 1000, 5000] },
+			business: { percent: [0.0025, 0.005, 0.01, 0.015], count: [5, 10, 50, 200] }
 		}
 	}
 ];
@@ -177,10 +183,7 @@ export const LAYERS = [
 		lead: { percent: '% of businesses', count: 'Number of businesses' },
 		unit: { percent: '% of businesses', count: 'number of businesses' },
 		suffix: { percent: '_bus_pct', count: '_bus' },
-		// PROVISIONAL: set before the first run with business counts. Replace with
-		// the bus_pct / bus breaks the R script prints at the end of step 8.
-		breaks: { percent: [0.0025, 0.005, 0.01, 0.02], count: [5, 25, 100, 500] },
-		sectorBreaks: { percent: [0.0005, 0.001, 0.0025, 0.005], count: [2, 5, 25, 100] }
+		breaks: { percent: [0.01, 0.015, 0.02, 0.03], count: [10, 25, 100, 500] }
 	},
 	{
 		value: 'politics',

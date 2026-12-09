@@ -76,6 +76,6 @@ tariffed product) and the **2024 presidential margin**.
    changes when the delineation does.
 3. Add the list to `LISTS` in `src/lib/components/maps/retaliatory/config.js`
    (its code must match `scenario`; sector entries are `<scenario>_<sector>`).
-   Replace any provisional `breaks` (currently the Businesses layer) with the
+   Check the legend `breaks` against the
    suggested breaks the script prints at the end of step 8.
 4. Only if county boundaries change: rebuild the tiles (step 9 of the script).
