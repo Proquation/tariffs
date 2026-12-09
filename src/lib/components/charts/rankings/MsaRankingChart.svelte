@@ -28,7 +28,7 @@
 	];
 	// Metro size by number of jobs (QCEW 2024, all ownerships)
 	const SIZES = [
-		{ value: 'large', label: '500K+ jobs', min: 500000, max: Infinity },
+		{ value: 'large', label: '500K+', min: 500000, max: Infinity },
 		{ value: 'mid', label: '100K–500K', min: 100000, max: 500000 },
 		{ value: 'small', label: 'Under 100K', min: 0, max: 100000 }
 	];
@@ -116,7 +116,7 @@
 	colours={GRADUATED_COLOURS}
 	formatBoxBreak={(b) => `${b}%`}
 	description={`${m.who} directly exposed to ${l.subject} (as of ${l.asOf}). Colours: quintiles of the metros shown.`}
-	note="Note: metropolitan statistical areas, 2023 delineation. Pay attention to the scale when interpreting the chart."
+	note="Note: metropolitan statistical areas, 2023 delineation (Puerto Rico not included). Pay attention to the scale when interpreting the chart."
 	error={loadError}
 	ariaLabel="Ranked bar chart of U.S. metropolitan areas"
 >
@@ -132,7 +132,7 @@
 		<p class="control-label">Select an indicator:</p>
 		<ToggleGroup label="Indicator" options={MEASURES} bind:value={measure} />
 
-		<p class="control-label">Metropolitan areas with:</p>
+		<p class="control-label">Metropolitan areas with jobs:</p>
 		<ToggleGroup label="Metro size" options={SIZES} bind:value={size} />
 
 		<p class="control-label">Choose how to rank this indicator:</p>

@@ -14,7 +14,7 @@
 	import PostIcon from '$lib/components/icons/PostIcon.svelte';
 
 	// tools get their own icon (as on the section pages); everything else is a post
-	const ICONS = { map: CanadaIcon, rankings: BarChartIcon, 'summary-report': DocumentIcon };
+	const ICONS = { map: CanadaIcon, retaliatory: CanadaIcon, rankings: BarChartIcon, 'summary-report': DocumentIcon };
 	const iconFor = (href) => ICONS[href.split('/').pop()] ?? PostIcon;
 
 	const section = (href) => NAV.find((s) => s.href === href);
@@ -73,7 +73,7 @@
 							<li>
 								<span class="link">
 									<span class="link-icon"><Icon size={18} /></span>
-									<a href="{root}{link.href}">{link.label}</a>
+									<a href="{root}{link.href}">{link.long ?? link.label}</a>
 								</span>
 								{#if link.date}<span class="date">{longDate(link.date)}</span>{/if}
 							</li>

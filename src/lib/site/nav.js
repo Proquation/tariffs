@@ -5,6 +5,7 @@
 import { UPDATED as MAP_UPDATED } from '$lib/components/maps/exposure/config.js';
 import { UPDATED as RANKINGS_UPDATED } from '$lib/components/charts/rankings/config.js';
 import { PUBLISHED as SCENARIOS_PUBLISHED } from '$lib/components/maps/scenarios/config.js';
+import { UPDATED as US_UPDATED } from '$lib/components/maps/retaliatory/config.js';
 
 export const SITE_NAME = 'Mapping Tariffs';
 
@@ -20,12 +21,15 @@ export const longDate = (d) => d?.replace(/\b([A-Z][a-z]{2})\b/, (m) => MONTHS.f
 export const DEFAULT_COLOUR = 'var(--brandLightBlue)';
 
 /**
- * @typedef {{ label: string, href: string, date?: string, note?: string }} NavLink
+ * @typedef {{ label: string, href: string, date?: string, note?: string, long?: string }} NavLink
+ *   long: the link's name where it's shown without its group heading (footer, homepage),
+ *     e.g. 'Interactive map: Canada' for the 'Canada' link under 'Interactive map'.
  * @typedef {{ heading?: string, links: NavLink[] }} NavGroup
- * @typedef {{ label: string, href: string, colour: string, match?: string, groups?: NavGroup[] }} NavSection
+ * @typedef {{ label: string, href: string, colour: string, match?: string, also?: string[], groups?: NavGroup[] }} NavSection
  *   colour: the section's colour (homepage card border, square beside page titles,
  *     table-of-contents marker), as a CSS value.
  *   match: path prefix for "is this page in the section", when it differs from href.
+ *   also: other path prefixes that belong to the section (e.g. '/retaliatory').
  */
 
 /** @type {NavSection[]} */
@@ -34,13 +38,22 @@ export const NAV = [
 	{
 		label: 'Direct exposure',
 		href: '/exposure',
+		also: ['/retaliatory'],
 		colour: 'var(--brandPurple)',
 		groups: [
+			{ links: [{ label: 'Overview', href: '/exposure' }] },
 			{
+				heading: 'Interactive map',
 				links: [
-					{ label: 'Overview', href: '/exposure' },
-					{ label: 'Interactive map', href: '/exposure/map', date: `Updated ${shortMonth(MAP_UPDATED)}` },
-					{ label: 'Rankings', href: '/exposure/rankings', date: `Updated ${shortMonth(RANKINGS_UPDATED)}` }
+					{ label: 'Canada', long: 'Interactive map: Canada', href: '/exposure/map', date: `Updated ${shortMonth(MAP_UPDATED)}` },
+					{ label: 'U.S.', long: 'Interactive map: U.S.', href: '/retaliatory', date: `Updated ${shortMonth(US_UPDATED)}` }
+				]
+			},
+			{
+				heading: 'Rankings',
+				links: [
+					{ label: 'Canada', long: 'Rankings: Canada', href: '/exposure/rankings', date: `Updated ${shortMonth(RANKINGS_UPDATED)}` },
+					{ label: 'U.S.', long: 'Rankings: U.S.', href: '/retaliatory/rankings', date: `Updated ${shortMonth(US_UPDATED)}` }
 				]
 			},
 			{
@@ -80,9 +93,14 @@ export function isActive(pathname, href) {
 	return p === href || (href !== '/' && p.startsWith(href + '/'));
 }
 
+/** True when `pathname` is in nav section `s` (its href or match, or one of its `also` prefixes). */
+export function inSection(pathname, s) {
+	return [s.match ?? s.href, ...(s.also ?? [])].some((p) => isActive(pathname, p));
+}
+
 /** The nav section a site path (e.g. '/exposure/lumber') belongs to, or undefined. */
 export function sectionFor(pathname) {
-	return NAV.find((s) => isActive(pathname, s.match ?? s.href));
+	return NAV.find((s) => inSection(pathname, s));
 }
 
 /** The section colour for a site path, or DEFAULT_COLOUR. */

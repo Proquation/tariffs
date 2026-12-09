@@ -246,7 +246,9 @@ qcew <- read_csv(f_qcew, col_types = cols(.default = "c"),
          suppressed = coalesce(disclosure_code == "N", FALSE))
 
 # Real counties only: 5 digits, not "xx000" (statewide) or "xx999" (unknown)
-is_county <- \(f) str_detect(f, "^\\d{5}$") & !str_ends(f, "000") & !str_ends(f, "999")
+# Puerto Rico (72) is left out of the map and rankings.
+is_county <- \(f) str_detect(f, "^\\d{5}$") & !str_ends(f, "000") & !str_ends(f, "999") &
+  !str_starts(f, "72")
 
 # Denominator: all jobs in the county (all ownerships, all industries)
 county_total <- qcew |>
@@ -455,10 +457,11 @@ wide <- results |>
 all_emp <- results |> distinct(area_fips, all_emp = all_emp_2024)
 
 # 2024 county boundaries: same vintage as QCEW 2024, so Connecticut's planning
-# regions and Alaska's 2019 split line up. Territories other than PR: no data.
+# regions and Alaska's 2019 split line up. Puerto Rico and the other
+# territories are left out.
 counties <- st_read(paste0("/vsizip/", f_counties), quiet = TRUE) |>
   st_transform(4326) |>
-  filter(!STATEFP %in% c("60", "66", "69", "78")) |>
+  filter(!STATEFP %in% c("60", "66", "69", "72", "78")) |>
   transmute(area_fips = GEOID,
             name = paste0(NAMELSAD, ", ", STUSPS))   # e.g. "Orleans Parish, LA"
 
@@ -518,12 +521,13 @@ so this only needs re-running when the delineation changes.
 ```{r msa}
 msa <- read_excel(f_msa, skip = 2, col_types = "text") |>
   filter(!is.na(`FIPS County Code`),
-         `Metropolitan/Micropolitan Statistical Area` == "Metropolitan Statistical Area") |>
+         `Metropolitan/Micropolitan Statistical Area` == "Metropolitan Statistical Area",
+         `FIPS State Code` != "72") |>                       # no Puerto Rico
   transmute(cbsa = `CBSA Code`,
             name = `CBSA Title`,
             area_fips = paste0(`FIPS State Code`, `FIPS County Code`))
 
-n_distinct(msa$cbsa)                         # 393 metros (incl. 6 in Puerto Rico)
+n_distinct(msa$cbsa)                         # 387 metros
 setdiff(msa$area_fips, lookup$area_fips)     # counties not on the map: should be none
 
 msa_out <- msa |>

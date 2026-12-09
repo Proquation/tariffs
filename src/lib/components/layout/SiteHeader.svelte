@@ -11,7 +11,7 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import logo from '$assets/logos/sofc-uoft-logo-blue-colour.svg';
-	import { NAV, SITE_NAME, isActive } from '$lib/site/nav.js';
+	import { NAV, SITE_NAME, inSection } from '$lib/site/nav.js';
 
 	let openSection = $state(null); // label of the open desktop dropdown
 	let mobileOpen = $state(false);
@@ -51,7 +51,7 @@
 		<nav class="desktop-nav" aria-label="Main">
 			<ul>
 				{#each NAV as section (section.label)}
-					{@const active = isActive(pathname, section.href)}
+					{@const active = inSection(pathname, section)}
 					<li class="section">
 						{#if section.groups}
 							<button
@@ -108,7 +108,7 @@
 		<nav class="mobile-nav" id="mobile-menu" aria-label="Main">
 			{#each NAV as section (section.label)}
 				<div class="mobile-section">
-					<a href={href(section.href)} class="mobile-section-link" class:active={isActive(pathname, section.href)}>
+					<a href={href(section.href)} class="mobile-section-link" class:active={inSection(pathname, section)}>
 						{section.label}
 					</a>
 					{#if section.groups}

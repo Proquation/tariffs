@@ -141,8 +141,8 @@
 		<p>
 			Note: the U.S. Bureau of Labor Statistics withholds employment for many small county-industry cells. These are
 			estimated from state totals, so values for small counties are approximate. Connecticut is shown by its nine
-			planning regions, which replaced its counties in federal statistics in 2022. Alaska and Puerto Rico have no
-			county-level election results. Automobiles are included in full, although
+			planning regions, which replaced its counties in federal statistics in 2022. Alaska has no county-level
+			election results. Puerto Rico and the other territories are not included. Automobiles are included in full, although
 			Canada's counter-tariff on vehicles applies only to non-CUSMA-compliant vehicles and content, so exposure in
 			auto-producing counties is overstated.
 		</p>

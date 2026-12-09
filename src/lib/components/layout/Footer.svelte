@@ -46,7 +46,7 @@
 					<!-- all the section's pages in one evenly spaced list: overview, tools, posts -->
 					<ul>
 						{#each section.groups.flatMap((g) => g.links) as link (link.href)}
-							<li><a href={href(link.href)}>{link.label}</a></li>
+							<li><a href={href(link.href)}>{link.long ?? link.label}</a></li>
 						{/each}
 					</ul>
 				</div>
