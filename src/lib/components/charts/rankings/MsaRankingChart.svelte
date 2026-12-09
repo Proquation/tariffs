@@ -17,16 +17,18 @@
 	import { LISTS, formatPercent } from '$lib/components/maps/retaliatory/config.js';
 	import { SCALES } from './config.js';
 
-	// Same measures as the map, minus the vote layer
+	// Same measures as the map, minus the vote layer. `total`: the county column the
+	// metro percent divides by.
 	const MEASURES = [
-		{ value: 'upper', label: 'Upper bound', jobs: '_jobs_max', who: 'Upper bound: % and number of jobs' },
-		{ value: 'weighted', label: 'Exposed jobs', jobs: '_jobs', who: 'Estimated % and number of jobs' }
+		{ value: 'weighted', label: 'Exposed jobs', col: '_jobs', total: 'all_emp', who: 'Estimated % and number of jobs' },
+		{ value: 'upper', label: 'Upper bound', col: '_jobs_max', total: 'all_emp', who: 'Upper bound: % and number of jobs' },
+		{ value: 'business', label: 'Businesses', col: '_bus', total: 'all_estabs', who: '% and number of businesses' }
 	];
 	const RANK_BY = [
 		{ value: 'percent', label: 'Percent' },
 		{ value: 'count', label: 'Total' }
 	];
-	// Metro size by number of jobs (QCEW 2024, all ownerships)
+	// Metro size by number of jobs (QCEW 2024, all ownerships), whatever the measure
 	const SIZES = [
 		{ value: 'large', label: '500K+', min: 500000, max: Infinity },
 		{ value: 'mid', label: '100K–500K', min: 100000, max: 500000 },
@@ -34,12 +36,12 @@
 	];
 
 	let list = $state(LISTS[0].code);
-	let measure = $state('upper');
+	let measure = $state('weighted');
 	let rankBy = $state('count');
 	let size = $state('large');
 	let scale = $state('linear');
 
-	let metros = $state.raw([]); // [{ id, name, idx: county indices, all }]
+	let metros = $state.raw([]); // [{ id, name, idx: county indices, jobs: all jobs (for the size filter) }]
 	let cols = $state.raw(null); // county columns from counties.json
 	let loadError = $state('');
 
@@ -48,14 +50,19 @@
 	const sz = $derived(SIZES.find((x) => x.value === size) ?? SIZES[0]);
 
 	const rows = $derived.by(() => {
-		const jobs = cols?.[l.code + m.jobs];
-		if (!jobs) return [];
+		const values = cols?.[l.code + m.col];
+		const totals = cols?.[m.total];
+		if (!values || !totals) return [];
 		return metros
-			.filter((r) => r.all >= sz.min && r.all < sz.max)
+			.filter((r) => r.jobs >= sz.min && r.jobs < sz.max)
 			.map((r) => {
 				let sum = 0;
-				for (const i of r.idx) sum += jobs[i] ?? 0;
-				return { id: r.id, label: r.name, bar: sum, box: r.all > 0 ? (100 * sum) / r.all : 0 };
+				let all = 0;
+				for (const i of r.idx) {
+					sum += values[i] ?? 0;
+					all += totals[i] ?? 0;
+				}
+				return { id: r.id, label: r.name, bar: sum, box: all > 0 ? (100 * sum) / all : 0 };
 			})
 			.sort((a, b) => (rankBy === 'percent' ? b.box - a.box : b.bar - a.bar));
 	});
@@ -95,7 +102,7 @@
 			const all = counties.cols.all_emp;
 			metros = msa.codes.map((code, k) => {
 				const idx = msa.counties[k].map((f) => index.get(f)).filter((i) => i !== undefined);
-				return { id: code, name: msa.names[k], idx, all: idx.reduce((s, i) => s + (all[i] ?? 0), 0) };
+				return { id: code, name: msa.names[k], idx, jobs: idx.reduce((s, i) => s + (all[i] ?? 0), 0) };
 			});
 			cols = counties.cols;
 		} catch (err) {

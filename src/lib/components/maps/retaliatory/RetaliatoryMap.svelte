@@ -3,7 +3,7 @@
 	The U.S.-side mirror of the Canadian direct-exposure map (../exposure/ExposureMap.svelte).
 
 	Selection state is mirrored to the URL so any view can be shared, e.g.
-	/mt/retaliatory?layer=weighted&metric=count
+	/mt/retaliatory?layer=upper&metric=count
 	/mt/retaliatory?compare=on&layer2=politics   (side by side: map A vs. map B)
 -->
 <script>
@@ -122,10 +122,14 @@
 			go to Canada and face a counter-tariff.
 		</p>
 		<ul>
-			<li><b>Upper bound</b>: every job in an industry that makes at least one tariffed product.</li>
 			<li>
 				<b>Exposed jobs</b>: jobs in each industry × the industry's tariffed exports % share to Canada vs. the world.
 				This is the same weighting as the Canadian map.
+			</li>
+			<li><b>Upper bound</b>: every job in an industry that makes at least one tariffed product.</li>
+			<li>
+				<b>Businesses</b>: establishments in an industry that makes at least one tariffed product, not weighted (as on
+				the Canadian map), as a share of all establishments.
 			</li>
 			<li><b>2024 vote</b>: presidential election margin, for comparison.</li>
 		</ul>

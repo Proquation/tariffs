@@ -12,7 +12,8 @@
 //   <list>_pct, <list>_jobs           export-weighted exposure (Canada-page method)
 //   <list>_pct_max, <list>_jobs_max   upper bound: every job in an exposed industry
 //   <list>_imputed                    share of <list>_jobs filled in from state totals
-//   all_emp, rep_margin               all jobs (2024); 2024 presidential margin
+//   <list>_bus_pct, <list>_bus        businesses: establishments in exposed industries
+//   all_emp, all_estabs, rep_margin   all jobs and establishments (2024); 2024 presidential margin
 // where <list> is a LISTS code: sep26 (all goods) or sep26_<sector> (one sector).
 import { base } from '$app/paths';
 import { GRADUATED_COLOURS, formatCount } from '../exposure/config.js';
@@ -137,23 +138,37 @@ export const GEOGRAPHIES = {
 // Contiguous U.S. on load; the re-centre button returns here.
 export const US_VIEW = { center: [-96, 38.5], zoom: 3.4, minZoom: 1, maxZoom: 11.9, pitch: 5 };
 
-// What to colour the map by, in toggle order (upper bound first, as on the
-// Canadian map). Breaks (all goods): 4 class breaks -> 5 classes, set from the
-// December 2026 run so each class holds a few hundred counties.
+// What to colour the map by, in toggle order (exposed jobs first, as the Canadian
+// map leads with its main measure). `breaks` are for all goods; sectors use the
+// list's own breaks (LISTS) or else `sectorBreaks`. Jobs breaks: 4 class breaks ->
+// 5 classes, set from the December 2026 run so each class holds a few hundred counties.
 export const LAYERS = [
-	{
-		value: 'upper',
-		label: 'Upper bound',
-		lead: { percent: 'Upper bound: % of jobs', count: 'Upper bound: number of jobs' },
-		suffix: { percent: '_pct_max', count: '_jobs_max' },
-		breaks: { percent: [0.01, 0.025, 0.05, 0.1], count: [100, 500, 2500, 10000] }
-	},
 	{
 		value: 'weighted',
 		label: 'Exposed jobs',
 		lead: { percent: 'Estimated % of jobs', count: 'Estimated number of jobs' },
+		unit: { percent: '% of jobs', count: 'number of jobs' },
 		suffix: { percent: '_pct', count: '_jobs' },
 		breaks: { percent: [0.0025, 0.005, 0.01, 0.02], count: [25, 100, 500, 2000] }
+	},
+	{
+		value: 'upper',
+		label: 'Upper bound',
+		lead: { percent: 'Upper bound: % of jobs', count: 'Upper bound: number of jobs' },
+		unit: { percent: '% of jobs', count: 'number of jobs' },
+		suffix: { percent: '_pct_max', count: '_jobs_max' },
+		breaks: { percent: [0.01, 0.025, 0.05, 0.1], count: [100, 500, 2500, 10000] }
+	},
+	{
+		value: 'business',
+		label: 'Businesses',
+		lead: { percent: '% of businesses', count: 'Number of businesses' },
+		unit: { percent: '% of businesses', count: 'number of businesses' },
+		suffix: { percent: '_bus_pct', count: '_bus' },
+		// PROVISIONAL: set before the first run with business counts. Replace with
+		// the bus_pct / bus breaks the R script prints at the end of step 8.
+		breaks: { percent: [0.0025, 0.005, 0.01, 0.02], count: [5, 25, 100, 500] },
+		sectorBreaks: { percent: [0.0005, 0.001, 0.0025, 0.005], count: [2, 5, 25, 100] }
 	},
 	{
 		value: 'politics',
@@ -179,12 +194,12 @@ export const US_SIZES = [5, 9, 13, 17, 23];
 
 export const DEFAULTS = {
 	list: LISTS[0].code,
-	layer: 'upper',
+	layer: 'weighted',
 	metric: 'percent',
 	// side-by-side comparison (map B)
 	compare: 'off',
 	list2: LISTS[0].code,
-	layer2: 'weighted',
+	layer2: 'upper',
 	metric2: 'percent'
 };
 
@@ -217,7 +232,7 @@ export function resolveSelection({ list, layer, metric }) {
 	return {
 		list: l,
 		layer: lay,
-		label: `${lay.label} · ${isPercent ? '% of jobs' : 'number of jobs'} · ${l.short}`,
+		label: `${lay.label} · ${lay.unit[key]} · ${l.short}`,
 		description: `${lay.lead[key]} directly exposed to ${l.subject} (as of ${l.asOf})`,
 		format: (v) => (v == null ? 'No data' : isPercent ? formatPercent(v) : formatCount(v)),
 		formatBreak: formatBreak(metric),
@@ -225,7 +240,7 @@ export function resolveSelection({ list, layer, metric }) {
 			geo: 'county',
 			mode: isPercent ? 'fill' : 'circle',
 			column: `${l.code}${lay.suffix[key]}`,
-			breaks: (l.breaks?.[lay.value] ?? lay.breaks)[key],
+			breaks: (l.breaks?.[lay.value] ?? (l.code !== LISTS[0].code ? lay.sectorBreaks : null) ?? lay.breaks)[key],
 			colours: GRADUATED_COLOURS,
 			sizes: US_SIZES
 		}

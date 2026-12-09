@@ -250,10 +250,10 @@ qcew <- read_csv(f_qcew, col_types = cols(.default = "c"),
 is_county <- \(f) str_detect(f, "^\\d{5}$") & !str_ends(f, "000") & !str_ends(f, "999") &
   !str_starts(f, "72")
 
-# Denominator: all jobs in the county (all ownerships, all industries)
+# Denominators: all jobs and all establishments in the county (all ownerships, all industries)
 county_total <- qcew |>
   filter(agglvl_code == "70", own_code == "0", is_county(area_fips)) |>
-  select(area_fips, all_emp_2024 = emp)
+  select(area_fips, all_emp_2024 = emp, all_estabs_2024 = estabs)
 
 # Private jobs in the tariffed industries, by county (agglvl 74-78 = sector to 6-digit)
 county_ind <- qcew |>
@@ -352,10 +352,14 @@ exposure_for <- function(weights) {
             emp_w = sum(emp * share_tariffed),     # weighted by tariffed trade share
             emp   = sum(emp),                      # flag: all jobs in exposed industries
                                                    # (emp last: this line overwrites emp)
+            # Businesses: establishments in exposed industries, not weighted (as on
+            # the Canada page). QCEW publishes establishment counts even where it
+            # hides employment, so this measure has no filled-in values.
+            bus   = sum(estabs),
             any_suppressed = any(suppressed),
             .groups = "drop") |>
   right_join(county_total, by = "area_fips") |>
-  mutate(across(c(emp, emp_w, emp_w_imputed), \(x) replace_na(x, 0)),
+  mutate(across(c(emp, emp_w, emp_w_imputed, bus), \(x) replace_na(x, 0)),
          any_suppressed = replace_na(any_suppressed, FALSE),
          # backstop: exposed jobs can never exceed all jobs
          emp   = pmin(emp, all_emp_2024),
@@ -363,7 +367,9 @@ exposure_for <- function(weights) {
          # share of the weighted estimate that comes from filled-in cells
          share_imputed = if_else(emp_w > 0, pmin(emp_w_imputed / emp_w, 1), 0),
          emp_pct   = if_else(all_emp_2024 > 0, emp   / all_emp_2024, NA),
-         emp_w_pct = if_else(all_emp_2024 > 0, emp_w / all_emp_2024, NA)) |>
+         emp_w_pct = if_else(all_emp_2024 > 0, emp_w / all_emp_2024, NA),
+         bus     = pmin(bus, all_estabs_2024),
+         bus_pct = if_else(all_estabs_2024 > 0, bus / all_estabs_2024, NA)) |>
   select(-emp_w_imputed)
 }
 
@@ -410,8 +416,10 @@ Columns per scenario (e.g. `sep26_pct`, or `sep26_steel_pct` for one sector):
 | `<s>_pct_max` | upper bound ÷ all jobs |
 | `<s>_jobs_max` | upper bound: all jobs in industries with any tariffed product |
 | `<s>_imputed` | share of `<s>_jobs` filled in from state totals (suppressed cells) |
+| `<s>_bus` | businesses: establishments in industries with any tariffed product |
+| `<s>_bus_pct` | businesses ÷ all establishments |
 
-Plus `all_emp` (all jobs, 2024) and `rep_margin` (2024 presidential margin,
+Plus `all_emp` and `all_estabs` (all jobs and all establishments, 2024) and `rep_margin` (2024 presidential margin,
 Republican minus Democratic share, from
 [tonmcg/US_County_Level_Election_Results_08-24](https://github.com/tonmcg/US_County_Level_Election_Results_08-24)).
 County shapes and names come from the Census Bureau's 2024 cartographic
@@ -450,11 +458,13 @@ wide <- results |>
             jobs     = round(emp_w),
             pct_max  = round(emp_pct, 5),
             jobs_max = round(emp),
-            imputed  = round(share_imputed, 2)) |>
-  pivot_wider(names_from = scen, values_from = c(pct, jobs, pct_max, jobs_max, imputed),
+            imputed  = round(share_imputed, 2),
+            bus      = round(bus),
+            bus_pct  = round(bus_pct, 5)) |>
+  pivot_wider(names_from = scen, values_from = c(pct, jobs, pct_max, jobs_max, imputed, bus, bus_pct),
               names_glue = "{scen}_{.value}")
 
-all_emp <- results |> distinct(area_fips, all_emp = all_emp_2024)
+all_emp <- results |> distinct(area_fips, all_emp = all_emp_2024, all_estabs = all_estabs_2024)
 
 # 2024 county boundaries: same vintage as QCEW 2024, so Connecticut's planning
 # regions and Alaska's 2019 split line up. Puerto Rico and the other
@@ -495,15 +505,16 @@ writeLines(jsonlite::toJSON(out, na = "null", digits = NA), "web/counties.json",
 file.size("web/counties.json") / 1e6   # MB
 value_cols
 
-# Suggested legend breaks: county quantiles (60/80/90/97th percentile) of each
+# Suggested legend breaks: county quantiles (50/75/90/97th percentile) of each
 # map column, rounded. Paste into `breaks` in
 # src/lib/components/maps/retaliatory/config.js if the colours look off.
 nice <- \(x) format(signif(x, 1), scientific = FALSE, drop0trailing = TRUE, trim = TRUE)
 for (sc in unique(results$scen)) {
   b <- \(col, p) nice(quantile(lookup[[paste0(sc, "_", col)]], p, na.rm = TRUE))
-  cat(sprintf("%-14s pct: [%s]  jobs: [%s]  pct_max: [%s]  jobs_max: [%s]\n", sc,
-              toString(b("pct",      c(.6, .8, .9, .97))), toString(b("jobs",     c(.6, .8, .9, .97))),
-              toString(b("pct_max",  c(.6, .8, .9, .97))), toString(b("jobs_max", c(.6, .8, .9, .97)))))
+  q <- c(.5, .75, .9, .97)
+  cat(sprintf("%-14s pct: [%s]  jobs: [%s]  pct_max: [%s]  jobs_max: [%s]  bus_pct: [%s]  bus: [%s]\n", sc,
+              toString(b("pct", q)), toString(b("jobs", q)), toString(b("pct_max", q)),
+              toString(b("jobs_max", q)), toString(b("bus_pct", q)), toString(b("bus", q))))
 }
 ```
 
