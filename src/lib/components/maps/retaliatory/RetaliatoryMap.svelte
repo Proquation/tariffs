@@ -137,7 +137,7 @@
 				among the counties its goods-producing workers commute from (Census Bureau LODES, 2023), as a share of all
 				jobs held by the county's residents.
 			</li>
-			<li><b>Upper bound</b>: every job (by work location) in an industry that makes at least one tariffed product.</li>
+			<!-- <li><b>Upper bound</b>: every job (by work location) in an industry that makes at least one tariffed product.</li> -->
 			<li>
 				<b>Businesses</b>: establishments in an industry that makes at least one tariffed product, not weighted (as on
 				the Canadian map), as a share of all establishments.

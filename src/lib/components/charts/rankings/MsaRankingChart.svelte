@@ -22,7 +22,6 @@
 	const MEASURES = [
 		{ value: 'weighted', label: 'Employees (work)', col: '_jobs', total: 'all_emp', who: 'Estimated % and number of employees (by work location)' },
 		{ value: 'home', label: 'Employees (home)', col: '_home', total: 'all_res', who: 'Estimated % and number of employees (by home)' },
-		{ value: 'upper', label: 'Upper bound', col: '_jobs_max', total: 'all_emp', who: 'Upper bound: % and number of employees (by work location)' },
 		{ value: 'business', label: 'Businesses', col: '_bus', total: 'all_estabs', who: '% and number of businesses' }
 	];
 	const RANK_BY = [
