@@ -122,11 +122,11 @@
 			go to Canada and face a counter-tariff.
 		</p>
 		<ul>
+			<li><b>Upper bound</b>: every job in an industry that makes at least one tariffed product.</li>
 			<li>
-				<b>Exposed jobs</b>: jobs in each industry × the industry's tariffed exports to Canada ÷ its exports to the world.
+				<b>Exposed jobs</b>: jobs in each industry × the industry's tariffed exports % share to Canada vs. the world.
 				This is the same weighting as the Canadian map.
 			</li>
-			<li><b>Upper bound</b>: every job in an industry that makes at least one tariffed product.</li>
 			<li><b>2024 vote</b>: presidential election margin, for comparison.</li>
 		</ul>
 		<p>
