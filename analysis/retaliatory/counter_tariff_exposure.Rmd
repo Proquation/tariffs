@@ -36,6 +36,13 @@ scenario <- "sep26"
 
 # Should suppressed QCEW cells be filled in from state totals? (Step 5)
 allocate_suppressed <- TRUE
+
+# Employees by home county (step 8a): LODES commuting flows. The files are
+# downloaded once into this folder (~2 GB in total) and summed to counties.
+use_lodes  <- TRUE
+lodes_dir  <- "lodes"
+lodes_year <- 2023                                          # latest LODES year
+f_ct_xwalk <- "ct_tract_2020_to_planning_region.csv"        # in analysis/retaliatory/
 ```
 
 ## 1. Counter-tariff list
@@ -399,6 +406,84 @@ for (s in unique(industry_sector$sector)) {
 round(sum(county$emp_w))   # all goods: should equal the sum of the sectors
 ```
 
+## 8a. Where exposed workers live (LODES)
+
+The steps above count jobs where people **work**. The Canada page also counts
+employees where they **live**. The U.S. has no survey of where people live by
+detailed industry (ACS stops at "manufacturing"), so this uses LEHD
+Origin-Destination Employment Statistics (LODES): the number of jobs for every
+pair of home and work census blocks, summed here to county pairs.
+
+Method: each workplace county's exposed jobs are shared out among the
+counties its **goods-producing** workers (LODES segment `SI01`) live in, in
+proportion to those flows; then summed by home county. The denominator is all
+jobs held by the county's residents (`S000`).
+
+Assumptions:
+
+* Exposed workers commute like all goods-producing workers of their
+  workplace county (LODES has no finer industry detail on flows).
+* LODES counts jobs, not people: someone with two jobs counts twice.
+* Alaska and Michigan have no 2023 data: the latest earlier year is used.
+* LODES uses 2020 census blocks, which carry Connecticut's old county codes:
+  they are moved to the planning regions with `f_ct_xwalk` (every 2020 tract
+  lies in one planning region; from CT Data Collaborative's 2022 tract
+  crosswalk).
+
+```{r lodes, eval = use_lodes}
+options(timeout = 900)                       # big files: allow 15 min each
+dir.create(lodes_dir, showWarnings = FALSE)
+
+ct_xwalk <- read_csv(f_ct_xwalk, col_types = cols(.default = "c"))
+ct_region <- set_names(ct_xwalk$planning_region, ct_xwalk$tract_2020)
+
+# Block code (15 digits) -> county code; old Connecticut counties (090xx) -> planning region
+to_county <- function(block) {
+  cty <- str_sub(block, 1, 5)
+  old_ct <- str_starts(block, "090")
+  cty[old_ct] <- unname(ct_region[str_sub(block[old_ct], 1, 11)])
+  cty
+}
+
+# One state's flows, summed to county pairs. "main": home and work in the
+# state; "aux": work in the state, home in another state. Together they cover
+# every job located in the state. Falls back to earlier years if needed.
+state_flows <- function(st) {
+  read_part <- function(part) {
+    for (yr in lodes_year:(lodes_year - 3)) {
+      f <- file.path(lodes_dir, sprintf("%s_od_%s_JT00_%d.csv.gz", st, part, yr))
+      if (!file.exists(f)) {
+        url <- sprintf("https://lehd.ces.census.gov/data/lodes/LODES8/%s/od/%s_od_%s_JT00_%d.csv.gz",
+                       st, st, part, yr)
+        ok <- tryCatch(download.file(url, f, mode = "wb", quiet = TRUE) == 0,
+                       error = \(e) FALSE, warning = \(w) FALSE)
+        if (!ok) { unlink(f); next }
+      }
+      d <- read_csv(f, col_types = cols_only(w_geocode = "c", h_geocode = "c",
+                                             S000 = "d", SI01 = "d"))
+      return(d |> mutate(year = yr))
+    }
+    stop("No LODES file found for ", st, " (", part, ")")
+  }
+  bind_rows(read_part("main"), read_part("aux")) |>
+    group_by(w = to_county(w_geocode), h = to_county(h_geocode), year) |>
+    summarise(all = sum(S000), goods = sum(SI01), .groups = "drop")
+}
+
+f_flows <- "lodes_county_flows.csv"           # cached result
+if (file.exists(f_flows)) {
+  flows <- read_csv(f_flows, col_types = cols(w = "c", h = "c"))
+} else {
+  states <- tolower(c(state.abb, "DC"))
+  flows <- map(states, state_flows, .progress = TRUE) |> list_rbind()
+  write_csv(flows, f_flows)
+}
+
+count(flows, year)                            # 2023, plus an earlier year for AK and MI
+filter(flows, is.na(w) | is.na(h))            # unmatched Connecticut blocks: should be 0 rows
+sum(flows$all) / 1e6                          # jobs in LODES, millions (~150)
+```
+
 ## 8. Build the map data for the website
 
 The map uses the same engine as the Canada exposure map: county shapes come
@@ -418,6 +503,8 @@ Columns per scenario (e.g. `sep26_pct`, or `sep26_steel_pct` for one sector):
 | `<s>_imputed` | share of `<s>_jobs` filled in from state totals (suppressed cells) |
 | `<s>_bus` | businesses: establishments in industries with any tariffed product |
 | `<s>_bus_pct` | businesses ÷ all establishments |
+| `<s>_home` | exposed jobs (weighted) by where the workers live (step 8a) |
+| `<s>_home_pct` | `<s>_home` ÷ all jobs held by the county's residents (`all_res`) |
 
 Plus `all_emp` and `all_estabs` (all jobs and all establishments, 2024) and `rep_margin` (2024 presidential margin,
 Republican minus Democratic share, from
@@ -465,6 +552,33 @@ wide <- results |>
               names_glue = "{scen}_{.value}")
 
 all_emp <- results |> distinct(area_fips, all_emp = all_emp_2024, all_estabs = all_estabs_2024)
+
+# Employees by home county (step 8a): <s>_home (exposed jobs held by residents)
+# and <s>_home_pct (÷ all jobs held by residents, all_res)
+if (exists("flows")) {
+  goods_share <- flows |>
+    group_by(w, h) |> summarise(goods = sum(goods), .groups = "drop") |>
+    group_by(w) |> mutate(share = goods / sum(goods)) |> ungroup() |>
+    filter(is.finite(share))
+  all_res <- flows |> group_by(area_fips = h) |> summarise(all_res = sum(all))
+  job_cols <- str_subset(names(wide), "_jobs$")          # export-weighted jobs, every scenario
+
+  home <- goods_share |>
+    inner_join(select(wide, area_fips, all_of(job_cols)), by = c("w" = "area_fips")) |>
+    group_by(area_fips = h) |>
+    summarise(across(all_of(job_cols), \(x) sum(x * share, na.rm = TRUE)), .groups = "drop") |>
+    right_join(all_res, by = "area_fips") |>
+    mutate(across(all_of(job_cols), \(x) replace_na(x, 0)),
+           across(all_of(job_cols), \(x) round(if_else(all_res > 0, pmin(x / all_res, 1), NA), 5),
+                  .names = "{str_replace(.col, '_jobs$', '_home_pct')}"),
+           across(all_of(job_cols), round)) |>
+    rename_with(\(n) str_replace(n, "_jobs$", "_home"), all_of(job_cols))
+
+  # Check: exposed jobs by home ≈ by work (small losses where a workplace county has no LODES flows)
+  print(c(work = sum(wide$sep26_jobs, na.rm = TRUE), home = sum(home$sep26_home)))
+
+  wide <- wide |> left_join(home, by = "area_fips")
+}
 
 # 2024 county boundaries: same vintage as QCEW 2024, so Connecticut's planning
 # regions and Alaska's 2019 split line up. Puerto Rico and the other
@@ -515,6 +629,8 @@ for (sc in unique(results$scen)) {
   cat(sprintf("%-14s pct: [%s]  jobs: [%s]  pct_max: [%s]  jobs_max: [%s]  bus_pct: [%s]  bus: [%s]\n", sc,
               toString(b("pct", q)), toString(b("jobs", q)), toString(b("pct_max", q)),
               toString(b("jobs_max", q)), toString(b("bus_pct", q)), toString(b("bus", q))))
+  if (exists("flows"))
+    cat(sprintf("%-14s home_pct: [%s]  home: [%s]\n", sc, toString(b("home_pct", q)), toString(b("home", q))))
 }
 ```
 

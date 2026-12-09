@@ -88,6 +88,7 @@
 					<li>Canadian International Merchandise Trade Web Application, 2024 imports from the U.S. (Statistics Canada Catalogue No. 71-607-X2021004)</li>
 					<li>U.S. international trade in goods by NAICS, 2024 exports (U.S. Census Bureau)</li>
 					<li>Quarterly Census of Employment and Wages, 2024 annual averages (U.S. Bureau of Labor Statistics)</li>
+					<li>LEHD Origin-Destination Employment Statistics (LODES 8), 2023 (U.S. Census Bureau)</li>
 					<li>Core based statistical area delineations, July 2023 (U.S. Office of Management and Budget / U.S. Census Bureau)</li>
 				</ul>
 				<p>

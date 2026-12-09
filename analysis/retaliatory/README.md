@@ -67,6 +67,9 @@ tariffed product) and the **2024 presidential margin**.
    list; set `scenario` and `f_tariffs` at the top). Each run also writes one
    result per sector (`county_exposure_<scenario>_<sector>.csv`); sectors are
    HS-chapter groups set in step 1.
+   Step 8a downloads LODES commuting files (~2 GB, cached in `lodes/`; set
+   `use_lodes <- FALSE` to skip) for the Employees (home) measure, and needs
+   `ct_tract_2020_to_planning_region.csv` (in this folder) next to the script.
 2. Copy `web/counties.json` (and `web/msa.json`, for the metro rankings page
    `/mt/retaliatory/rankings`) to `static/data/retaliatory/`. `msa.json` needs
    the July 2023 CBSA delineation (`list1_2023.xlsx`, Census "List 1") and only

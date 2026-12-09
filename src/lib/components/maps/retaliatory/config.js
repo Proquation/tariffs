@@ -13,7 +13,9 @@
 //   <list>_pct_max, <list>_jobs_max   upper bound: every job in an exposed industry
 //   <list>_imputed                    share of <list>_jobs filled in from state totals
 //   <list>_bus_pct, <list>_bus        businesses: establishments in exposed industries
-//   all_emp, all_estabs, rep_margin   all jobs and establishments (2024); 2024 presidential margin
+//   <list>_home_pct, <list>_home      export-weighted exposed jobs by where the workers live (LODES)
+//   all_emp, all_estabs, all_res      all jobs, establishments (2024), jobs held by residents (LODES)
+//   rep_margin                        2024 presidential margin
 // where <list> is a LISTS code: sep26 (all goods) or sep26_<sector> (one sector).
 import { base } from '$app/paths';
 import { GRADUATED_COLOURS, formatCount } from '../exposure/config.js';
@@ -145,17 +147,27 @@ export const US_VIEW = { center: [-96, 38.5], zoom: 3.4, minZoom: 1, maxZoom: 11
 export const LAYERS = [
 	{
 		value: 'weighted',
-		label: 'Exposed jobs',
-		lead: { percent: 'Estimated % of jobs', count: 'Estimated number of jobs' },
-		unit: { percent: '% of jobs', count: 'number of jobs' },
+		label: 'Employees (work)',
+		lead: { percent: 'Estimated % of employees (by work location)', count: 'Estimated number of employees (by work location)' },
+		unit: { percent: '% of employees (work)', count: 'employees (work)' },
 		suffix: { percent: '_pct', count: '_jobs' },
+		breaks: { percent: [0.0025, 0.005, 0.01, 0.02], count: [25, 100, 500, 2000] }
+	},
+	{
+		value: 'home',
+		label: 'Employees (home)',
+		lead: { percent: 'Estimated % of employees (by home)', count: 'Estimated number of employees (by home)' },
+		unit: { percent: '% of employees (home)', count: 'employees (home)' },
+		suffix: { percent: '_home_pct', count: '_home' },
+		// same scale as by work location; sectors use the lists' `weighted` breaks
+		breaksFrom: 'weighted',
 		breaks: { percent: [0.0025, 0.005, 0.01, 0.02], count: [25, 100, 500, 2000] }
 	},
 	{
 		value: 'upper',
 		label: 'Upper bound',
-		lead: { percent: 'Upper bound: % of jobs', count: 'Upper bound: number of jobs' },
-		unit: { percent: '% of jobs', count: 'number of jobs' },
+		lead: { percent: 'Upper bound: % of employees (by work location)', count: 'Upper bound: number of employees (by work location)' },
+		unit: { percent: '% of employees (work)', count: 'employees (work)' },
 		suffix: { percent: '_pct_max', count: '_jobs_max' },
 		breaks: { percent: [0.01, 0.025, 0.05, 0.1], count: [100, 500, 2500, 10000] }
 	},
@@ -240,7 +252,7 @@ export function resolveSelection({ list, layer, metric }) {
 			geo: 'county',
 			mode: isPercent ? 'fill' : 'circle',
 			column: `${l.code}${lay.suffix[key]}`,
-			breaks: (l.breaks?.[lay.value] ?? (l.code !== LISTS[0].code ? lay.sectorBreaks : null) ?? lay.breaks)[key],
+			breaks: (l.breaks?.[lay.breaksFrom ?? lay.value] ?? (l.code !== LISTS[0].code ? lay.sectorBreaks : null) ?? lay.breaks)[key],
 			colours: GRADUATED_COLOURS,
 			sizes: US_SIZES
 		}

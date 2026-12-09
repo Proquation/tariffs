@@ -44,6 +44,10 @@
 		get metric() { return sel.metric2; }, set metric(v) { sel.metric2 = v; }
 	};
 
+	// exposure measures on one row, the election layer on its own (five don't fit in one row)
+	const MEASURE_LAYERS = LAYERS.filter((l) => l.value !== 'politics');
+	const CONTEXT_LAYERS = LAYERS.filter((l) => l.value === 'politics').map((l) => ({ ...l, label: '2024 presidential vote' }));
+
 	const selection = $derived(resolveSelection(sel));
 	const selectionB = $derived(resolveSelection({ list: sel.list2, layer: sel.layer2, metric: sel.metric2 }));
 	const comparing = $derived(sel.compare === 'on');
@@ -72,8 +76,10 @@
 		{#if note}<p class="control-note">{note}</p>{/if}
 	{/if}
 
-	<p class="control-label">Show:</p>
-	<ToggleGroup label="Layer" options={LAYERS} bind:value={side.layer} />
+	<p class="control-label">Select an indicator:</p>
+	<ToggleGroup label="Indicator" options={MEASURE_LAYERS} bind:value={side.layer} />
+	<p class="control-label">Or show, for comparison:</p>
+	<ToggleGroup label="Context" options={CONTEXT_LAYERS} bind:value={side.layer} />
 
 	{#if side.layer !== 'politics'}
 		<p class="control-label">Choose how to display this indicator:</p>
@@ -123,10 +129,15 @@
 		</p>
 		<ul>
 			<li>
-				<b>Exposed jobs</b>: jobs in each industry × the industry's tariffed exports % share to Canada vs. the world.
-				This is the same weighting as the Canadian map.
+				<b>Employees (work)</b>: jobs in each industry × the industry's tariffed exports % share to Canada vs. the world,
+				by work location. This is the same weighting as the Canadian map.
 			</li>
-			<li><b>Upper bound</b>: every job in an industry that makes at least one tariffed product.</li>
+			<li>
+				<b>Employees (home)</b>: the same jobs, by where the workers live. Each county's exposed jobs are shared out
+				among the counties its goods-producing workers commute from (Census Bureau LODES, 2023), as a share of all
+				jobs held by the county's residents.
+			</li>
+			<li><b>Upper bound</b>: every job (by work location) in an industry that makes at least one tariffed product.</li>
 			<li>
 				<b>Businesses</b>: establishments in an industry that makes at least one tariffed product, not weighted (as on
 				the Canadian map), as a share of all establishments.
@@ -159,6 +170,7 @@
 			<li>Canadian International Merchandise Trade Web Application, 2024 imports from the U.S. (Statistics Canada Catalogue No. 71-607-X2021004)</li>
 			<li>U.S. international trade in goods by NAICS, 2024 exports (U.S. Census Bureau)</li>
 			<li>Quarterly Census of Employment and Wages, 2024 annual averages (U.S. Bureau of Labor Statistics)</li>
+			<li>LEHD Origin-Destination Employment Statistics (LODES 8), 2023 (U.S. Census Bureau)</li>
 			<li>County boundaries, 2024 cartographic boundary file (U.S. Census Bureau)</li>
 			<li>
 				2024 presidential election results by county (<a
