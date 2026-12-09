@@ -139,12 +139,12 @@
 			parts, say) counts in full in both.
 		</p>
 		<p>
-			Note: the U.S. Bureau of Labor Statistics withholds employment for many small county-industry cells. These are
-			estimated from state totals, so values for small counties are approximate. Connecticut is shown by its nine
+			Note: the U.S. Bureau of Labor Statistics suppresses employment for many small county industries. These are
+			estimated from state totals and broader industry codes, so values for small counties are approximate. Connecticut is shown by its nine
 			planning regions, which replaced its counties in federal statistics in 2022. Alaska has no county-level
-			election results. Puerto Rico and the other territories are not included. Automobiles are included in full, although
-			Canada's counter-tariff on vehicles applies only to non-CUSMA-compliant vehicles and content, so exposure in
-			auto-producing counties is overstated.
+			election results. 
+			Canada's counter-tariff on auto vehicles applies only to non-CUSMA-compliant vehicles and content, so exposure in
+			auto-producing counties may be overstated as we cannot control for this variable.
 		</p>
 		<h2>Data sources</h2>
 		<p>All layers on this map are based on counter-tariffs as of {selection.list.asOf}.</p>
