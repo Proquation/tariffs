@@ -488,7 +488,7 @@ out <- list(ids   = lookup$area_fips,
             cols  = map(set_names(value_cols), \(c) lookup[[c]]))
 
 dir.create("web", showWarnings = FALSE)
-write(jsonlite::toJSON(out, na = "null", digits = NA), "web/counties.json")
+writeLines(jsonlite::toJSON(out, na = "null", digits = NA), "web/counties.json", useBytes = TRUE)
 file.size("web/counties.json") / 1e6   # MB
 value_cols
 
@@ -530,10 +530,11 @@ msa_out <- msa |>
   group_by(cbsa, name) |>
   summarise(counties = list(area_fips), .groups = "drop")
 
-write(jsonlite::toJSON(list(codes    = msa_out$cbsa,
-                            names    = msa_out$name,
-                            counties = msa_out$counties)),
-      "web/msa.json")
+# useBytes: write the UTF-8 text as is (keeps "Bayamón" from becoming "<U+00F3>")
+writeLines(jsonlite::toJSON(list(codes    = msa_out$cbsa,
+                                 names    = msa_out$name,
+                                 counties = msa_out$counties)),
+           "web/msa.json", useBytes = TRUE)
 ```
 
 Copy `web/msa.json` to `static/data/retaliatory/` too.
