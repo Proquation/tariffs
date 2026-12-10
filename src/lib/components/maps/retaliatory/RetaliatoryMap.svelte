@@ -3,7 +3,7 @@
 	The U.S.-side mirror of the Canadian direct-exposure map (../exposure/ExposureMap.svelte).
 
 	Selection state is mirrored to the URL so any view can be shared, e.g.
-	/mt/retaliatory?layer=upper&metric=count
+	/mt/retaliatory?layer=business&metric=count
 	/mt/retaliatory?compare=on&layer2=politics   (side by side: map A vs. map B)
 -->
 <script>
@@ -44,10 +44,6 @@
 		get metric() { return sel.metric2; }, set metric(v) { sel.metric2 = v; }
 	};
 
-	// exposure measures on one row, the election layer on its own (five don't fit in one row)
-	const MEASURE_LAYERS = LAYERS.filter((l) => l.value !== 'politics');
-	const CONTEXT_LAYERS = LAYERS.filter((l) => l.value === 'politics').map((l) => ({ ...l, label: '2024 presidential vote' }));
-
 	const selection = $derived(resolveSelection(sel));
 	const selectionB = $derived(resolveSelection({ list: sel.list2, layer: sel.layer2, metric: sel.metric2 }));
 	const comparing = $derived(sel.compare === 'on');
@@ -77,9 +73,7 @@
 	{/if}
 
 	<p class="control-label">Select an indicator:</p>
-	<ToggleGroup label="Indicator" options={MEASURE_LAYERS} bind:value={side.layer} />
-	<p class="control-label">Or show, for comparison:</p>
-	<ToggleGroup label="Context" options={CONTEXT_LAYERS} bind:value={side.layer} />
+	<ToggleGroup label="Indicator" options={LAYERS} bind:value={side.layer} />
 
 	{#if side.layer !== 'politics'}
 		<p class="control-label">Choose how to display this indicator:</p>
@@ -137,7 +131,6 @@
 				among the counties its goods-producing workers commute from (Census Bureau LODES, 2023), as a share of all
 				jobs held by the county's residents.
 			</li>
-			<!-- <li><b>Upper bound</b>: every job (by work location) in an industry that makes at least one tariffed product.</li> -->
 			<li>
 				<b>Businesses</b>: establishments in an industry that makes at least one tariffed product, not weighted (as on
 				the Canadian map), as a share of all establishments.
@@ -149,9 +142,9 @@
 			See also the <a href="{root}/retaliatory/rankings">rankings of U.S. metropolitan areas</a>.
 		</p>
 		<p>
-			Sectors group the tariffed products by HS chapter. Exposed jobs add up across sectors to the all-goods total. Upper
-			bounds do not: an industry that makes tariffed products in two sectors (steel mills that also make machinery
-			parts, say) counts in full in both.
+			Sectors group the tariffed products by HS chapter, and all six share one colour scale. Employees add up across
+			sectors to the all-goods total. Businesses do not: a business in an industry that makes tariffed products in two
+			sectors (steel mills that also make machinery parts, say) counts in both.
 		</p>
 		<p>
 			Note: the U.S. Bureau of Labor Statistics suppresses employment for many small county industries. These are

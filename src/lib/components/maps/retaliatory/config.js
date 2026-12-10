@@ -10,7 +10,7 @@
 //
 // Lookup columns (fractions for percents, 0.01 = 1%):
 //   <list>_pct, <list>_jobs           export-weighted exposure (Canada-page method)
-//   <list>_pct_max, <list>_jobs_max   upper bound: every job in an exposed industry
+//   <list>_pct_max, <list>_jobs_max   upper bound: every job in an exposed industry (in the data, not shown)
 //   <list>_imputed                    share of <list>_jobs filled in from state totals
 //   <list>_bus_pct, <list>_bus        businesses: establishments in exposed industries
 //   <list>_home_pct, <list>_home      export-weighted exposed jobs by where the workers live (LODES)
@@ -36,9 +36,8 @@ export const UPDATED = 'December 2026';
 
 // Dropdown order = array order. `code` is the column prefix in counties.json.
 // Sectors are groups of HS chapters, set in the R script (step 1).
-// `breaks` overrides the layer's legend breaks (see LAYERS) for that list. Sector
-// breaks are set from the December 2026 run (county 50th/75th/90th/97th
-// percentiles, rounded); the R script prints new suggestions at the end of step 8.
+// Legend breaks are per layer (LAYERS): one set for all goods, one shared by every
+// sector, so sector maps can be compared with each other.
 const AS_OF = 'September 8, 2026';
 export const LISTS = [
 	{
@@ -54,12 +53,7 @@ export const LISTS = [
 		short: 'Motor vehicles',
 		subject: "Canada's counter-tariffs on motor vehicles and parts",
 		note: 'HS chapter 87.',
-		asOf: AS_OF,
-		breaks: {
-			weighted: { percent: [0.0005, 0.001, 0.0025, 0.005], count: [5, 25, 100, 500] },
-			upper: { percent: [0.005, 0.01, 0.025, 0.05], count: [50, 200, 500, 2500] },
-			business: { percent: [0.0005, 0.001, 0.0025, 0.005], count: [1, 3, 5, 10] }
-		}
+		asOf: AS_OF
 	},
 	{
 		code: 'sep26_steel',
@@ -67,12 +61,7 @@ export const LISTS = [
 		short: 'Steel',
 		subject: "Canada's counter-tariffs on steel and steel products",
 		note: 'HS chapters 72–73: iron and steel, and articles of iron or steel.',
-		asOf: AS_OF,
-		breaks: {
-			weighted: { percent: [0.001, 0.0025, 0.005, 0.01], count: [10, 50, 200, 1000] },
-			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [50, 250, 1000, 2500] },
-			business: { percent: [0.001, 0.0025, 0.005, 0.01], count: [2, 5, 25, 100] }
-		}
+		asOf: AS_OF
 	},
 	{
 		code: 'sep26_alum',
@@ -80,12 +69,7 @@ export const LISTS = [
 		short: 'Aluminum',
 		subject: "Canada's counter-tariffs on aluminum and aluminum products",
 		note: 'HS chapter 76.',
-		asOf: AS_OF,
-		breaks: {
-			weighted: { percent: [0.0001, 0.0005, 0.001, 0.0025], count: [2, 10, 50, 200] },
-			upper: { percent: [0.0025, 0.005, 0.01, 0.025], count: [25, 200, 500, 2000] },
-			business: { percent: [0.001, 0.0025, 0.005, 0.0075], count: [1, 5, 10, 50] }
-		}
+		asOf: AS_OF
 	},
 	{
 		code: 'sep26_mach',
@@ -93,12 +77,7 @@ export const LISTS = [
 		short: 'Machinery',
 		subject: "Canada's counter-tariffs on machinery, appliances and electrical goods",
 		note: 'HS chapters 84–86: machinery, household appliances, electrical equipment and rail equipment.',
-		asOf: AS_OF,
-		breaks: {
-			weighted: { percent: [0.0002, 0.0005, 0.001, 0.0025], count: [2, 10, 25, 100] },
-			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [100, 250, 1000, 2500] },
-			business: { percent: [0.001, 0.0025, 0.005, 0.01], count: [2, 5, 25, 100] }
-		}
+		asOf: AS_OF
 	},
 	{
 		code: 'sep26_wood',
@@ -106,12 +85,7 @@ export const LISTS = [
 		short: 'Wood and paper',
 		subject: "Canada's counter-tariffs on wood and paper products",
 		note: 'HS chapters 44, 47–49: wood, pulp, paper and printed products.',
-		asOf: AS_OF,
-		breaks: {
-			weighted: { percent: [0.0005, 0.001, 0.002, 0.005], count: [5, 20, 50, 250] },
-			upper: { percent: [0.005, 0.01, 0.02, 0.05], count: [50, 200, 500, 1000] },
-			business: { percent: [0.001, 0.0025, 0.005, 0.01], count: [2, 5, 25, 50] }
-		}
+		asOf: AS_OF
 	},
 	{
 		code: 'sep26_other',
@@ -119,12 +93,7 @@ export const LISTS = [
 		short: 'Food, clothing, other',
 		subject: "Canada's counter-tariffs on food, clothing and other goods",
 		note: 'All other tariffed products: dairy and food, clothing and carpets, cosmetics, plastics, tools, furniture, toys and more.',
-		asOf: AS_OF,
-		breaks: {
-			weighted: { percent: [0.001, 0.002, 0.005, 0.01], count: [10, 50, 100, 500] },
-			upper: { percent: [0.01, 0.02, 0.03, 0.05], count: [100, 500, 1000, 5000] },
-			business: { percent: [0.0025, 0.005, 0.01, 0.015], count: [5, 10, 50, 200] }
-		}
+		asOf: AS_OF
 	}
 ];
 
@@ -146,10 +115,12 @@ export const GEOGRAPHIES = {
 // Contiguous U.S. on load; the re-centre button returns here.
 export const US_VIEW = { center: [-96, 38.5], zoom: 3.4, minZoom: 1, maxZoom: 11.9, pitch: 5 };
 
-// What to colour the map by, in toggle order (exposed jobs first, as the Canadian
-// map leads with its main measure). `breaks` are for all goods; sectors use the
-// list's own breaks (LISTS) or else `sectorBreaks`. Jobs breaks: 4 class breaks ->
-// 5 classes, set from the December 2026 run so each class holds a few hundred counties.
+// What to colour the map by, in toggle order. `breaks`: all goods; `sectorBreaks`:
+// every sector (same set for all six, so their maps compare directly). 4 class
+// breaks -> 5 classes, from the December 2026 run (county quintiles, pooled across
+// sectors for `sectorBreaks`, rounded). Work and home share their scales.
+const JOBS_BREAKS = { percent: [0.0025, 0.005, 0.01, 0.02], count: [25, 100, 500, 2000] };
+const JOBS_SECTOR_BREAKS = { percent: [0.00025, 0.0005, 0.001, 0.0025], count: [5, 25, 100, 250] };
 export const LAYERS = [
 	{
 		value: 'weighted',
@@ -157,7 +128,8 @@ export const LAYERS = [
 		lead: { percent: 'Estimated % of employees (by work location)', count: 'Estimated number of employees (by work location)' },
 		unit: { percent: '% of employees (work)', count: 'employees (work)' },
 		suffix: { percent: '_pct', count: '_jobs' },
-		breaks: { percent: [0.0025, 0.005, 0.01, 0.02], count: [25, 100, 500, 2000] }
+		breaks: JOBS_BREAKS,
+		sectorBreaks: JOBS_SECTOR_BREAKS
 	},
 	{
 		value: 'home',
@@ -165,17 +137,8 @@ export const LAYERS = [
 		lead: { percent: 'Estimated % of employees (by home)', count: 'Estimated number of employees (by home)' },
 		unit: { percent: '% of employees (home)', count: 'employees (home)' },
 		suffix: { percent: '_home_pct', count: '_home' },
-		// same scale as by work location; sectors use the lists' `weighted` breaks
-		breaksFrom: 'weighted',
-		breaks: { percent: [0.0025, 0.005, 0.01, 0.02], count: [25, 100, 500, 2000] }
-	},
-	{
-		value: 'upper',
-		label: 'Upper bound',
-		lead: { percent: 'Upper bound: % of employees (by work location)', count: 'Upper bound: number of employees (by work location)' },
-		unit: { percent: '% of employees (work)', count: 'employees (work)' },
-		suffix: { percent: '_pct_max', count: '_jobs_max' },
-		breaks: { percent: [0.01, 0.025, 0.05, 0.1], count: [100, 500, 2500, 10000] }
+		breaks: JOBS_BREAKS,
+		sectorBreaks: JOBS_SECTOR_BREAKS
 	},
 	{
 		value: 'business',
@@ -183,7 +146,8 @@ export const LAYERS = [
 		lead: { percent: '% of businesses', count: 'Number of businesses' },
 		unit: { percent: '% of businesses', count: 'number of businesses' },
 		suffix: { percent: '_bus_pct', count: '_bus' },
-		breaks: { percent: [0.01, 0.015, 0.02, 0.03], count: [10, 25, 100, 500] }
+		breaks: { percent: [0.01, 0.015, 0.02, 0.03], count: [10, 25, 100, 500] },
+		sectorBreaks: { percent: [0.0025, 0.005, 0.01, 0.015], count: [2, 5, 10, 25] }
 	},
 	{
 		value: 'politics',
@@ -214,7 +178,7 @@ export const DEFAULTS = {
 	// side-by-side comparison (map B)
 	compare: 'off',
 	list2: LISTS[0].code,
-	layer2: 'upper',
+	layer2: 'home',
 	metric2: 'percent'
 };
 
@@ -255,7 +219,7 @@ export function resolveSelection({ list, layer, metric }) {
 			geo: 'county',
 			mode: isPercent ? 'fill' : 'circle',
 			column: `${l.code}${lay.suffix[key]}`,
-			breaks: (l.breaks?.[lay.breaksFrom ?? lay.value] ?? (l.code !== LISTS[0].code ? lay.sectorBreaks : null) ?? lay.breaks)[key],
+			breaks: (l.code === LISTS[0].code ? lay.breaks : lay.sectorBreaks)[key],
 			colours: GRADUATED_COLOURS,
 			sizes: US_SIZES
 		}
