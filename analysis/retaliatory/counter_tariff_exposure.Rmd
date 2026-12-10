@@ -21,9 +21,8 @@ library(sf)
 
 # ---- Input files (change names here if yours differ) ----
 f_tariffs   <- "counter_tariffs_current_2026-09-08.csv"     # Finance Canada list
-f_concord   <- "C616_HS10toNaics6_concord_202505.xlsx"      # StatCan HS10 -> NAICS Canada
-f_naics_ca  <- "naics-scian-2022-structure-v1-eng.csv"      # StatCan NAICS structure
 f_cimt      <- "cimt_imports_can_from_us.csv"               # CIMT: 2024 imports from US
+f_conc      <- c("CONCCOMM2407.ZIP", "CONCCOMM2401.ZIP")    # Census commodity concordance, July + January 2024
 f_qcew      <- "2024.annual.singlefile.csv"                 # BLS QCEW 2024 annual
 f_counties  <- "cb_2024_us_county_500k.zip"                # Census 2024 county boundaries
 f_election  <- "2024_US_County_Level_Presidential_Results.csv"  # 2024 vote by county (downloaded if missing)
@@ -36,6 +35,11 @@ scenario <- "sep26"
 
 # Should suppressed QCEW cells be filled in from state totals? (Step 5)
 allocate_suppressed <- TRUE
+# How hidden jobs are shared among a state's hidden counties (Step 5):
+#   "industry": by establishments in the industry (every establishment gets the
+#               industry's average size in the state)
+#   "county":   by establishments x the county's average size, all industries
+size_basis <- "industry"
 
 # Employees by home county (step 8a): LODES commuting flows. The files are
 # downloaded once into this folder (~2 GB in total) and summed to counties.
@@ -49,87 +53,31 @@ f_ct_xwalk <- "ct_tract_2020_to_planning_region.csv"        # in analysis/retali
 
 ```{r tariffs}
 # Read every column as text so codes keep their leading zeros (0402... not 402...)
+# Sector of a product, from its HS chapter (first 2 digits). These codes
+# become the map's sector options (e.g. sep26_steel_pct).
+sector_of <- function(chapter) case_when(
+  chapter == "87"                       ~ "autos",     # vehicles and parts
+  chapter %in% c("72", "73")            ~ "steel",     # iron and steel, articles of
+  chapter == "76"                       ~ "alum",      # aluminum and articles of
+  chapter %in% c("84", "85", "86")      ~ "mach",      # machinery, appliances, electrical, rail
+  chapter %in% c("44", "47", "48", "49") ~ "wood",     # wood, pulp, paper, printed
+  TRUE                                  ~ "other")     # food, clothing, plastics, furniture, tools...
+
 tariffs <- read_csv(f_tariffs, col_types = cols(.default = "c")) |>
   distinct(hs8) |>
-  # Sector of each tariffed product, from its HS chapter (first 2 digits).
-  # These codes become the map's sector options (e.g. sep26_steel_pct).
-  mutate(chapter = str_sub(hs8, 1, 2),
-         sector  = case_when(
-           chapter == "87"                       ~ "autos",     # vehicles and parts
-           chapter %in% c("72", "73")            ~ "steel",     # iron and steel, articles of
-           chapter == "76"                       ~ "alum",      # aluminum and articles of
-           chapter %in% c("84", "85", "86")      ~ "mach",      # machinery, appliances, electrical, rail
-           chapter %in% c("44", "47", "48", "49") ~ "wood",     # wood, pulp, paper, printed
-           TRUE                                  ~ "other"))    # food, clothing, plastics, furniture, tools...
+  mutate(sector = sector_of(str_sub(hs8, 1, 2)))
 
 nrow(tariffs)            # expect 648 for the Sep 8, 2026 list
 count(tariffs, sector)   # tariff lines per sector
 ```
 
-## 2. HS10 → NAICS Canada concordance
+## 2. Tariffed share of each product (Canada's imports from the U.S.)
 
-```{r concordance}
-concord <- read_excel(f_concord, skip = 6, col_types = "text") |>
-  filter(`HS10 End Date` == "999912") |>            # current codes only
-  transmute(hs10     = `HS10 Code`,
-            hs8      = str_sub(hs10, 1, 8),         # Canadian tariff item
-            naics_ca = `NAICS 6 Code`) |>
-  filter(!str_starts(naics_ca, "41"),               # drop wholesale
-         naics_ca != "000000") |>                   # drop unallocated
-  mutate(tariffed = hs8 %in% tariffs$hs8,
-         sector   = tariffs$sector[match(hs8, tariffs$hs8)])   # NA if not tariffed
-
-# Check: every tariff item should match at least one HS10 line
-anti_join(tariffs, concord, by = "hs8")             # should be 0 rows
-```
-
-## 3. NAICS Canada → U.S. industry codes
-
-NAICS Canada and U.S. NAICS share most codes. The StatCan structure file marks
-each code with a superscript: blank (same in all 3 countries) or `US` (same
-in Canada and the U.S.) means the code works in QCEW. `CAN` or `MEX` means
-Canada-only, so we move up to the parent code until we reach one the U.S. shares.
-
-```{r crosswalk}
-naics_ca <- read_csv(f_naics_ca, col_types = cols(.default = "c")) |>
-  transmute(code = Code, parent = Parent,
-            comparable = replace_na(Superscript, "") %in% c("", "US"))
-
-parent_of     <- set_names(naics_ca$parent, naics_ca$code)
-is_comparable <- set_names(naics_ca$comparable, naics_ca$code)
-
-# Walk up the hierarchy until we hit a code the U.S. shares
-climb <- function(code) {
-  if (!code %in% names(is_comparable)) return(NA_character_)  # unknown code
-  if (is_comparable[[code]] || is.na(parent_of[[code]])) return(code)
-  climb(parent_of[[code]])
-}
-
-xwalk <- tibble(naics_ca = unique(concord$naics_ca)) |>
-  mutate(us_code = map_chr(naics_ca, climb))
-
-# If one code moved up to a parent (e.g. 31161), all its siblings must move
-# up too. Otherwise jobs would be counted twice (parent + child).
-repeat {
-  lifted <- unique(xwalk$us_code[xwalk$us_code != xwalk$naics_ca])
-  new_code <- map_chr(xwalk$us_code, \(u) {
-    p <- lifted[str_starts(u, lifted) & u != lifted]
-    if (length(p) > 0) p[which.min(nchar(p))] else u
-  })
-  if (identical(new_code, xwalk$us_code)) break
-  xwalk$us_code <- new_code
-}
-
-filter(xwalk, is.na(us_code))           # codes to fix by hand (should be few or none)
-count(xwalk, digits = nchar(us_code))   # how many land at 6, 5, 4 digits
-
-concord <- concord |> left_join(xwalk, by = "naics_ca") |> filter(!is.na(us_code))
-```
-
-## 4. Tariffed share of each industry's trade (CIMT)
-
-For each U.S. industry: value of 2024 Canadian imports from the U.S. that are
-tariffed ÷ value of all its imports.
+Canada's tariff list is in Canadian codes (HS8), and so are Canada's import
+records of U.S. goods (CIMT, HS10). The U.S. and Canadian product codes agree
+up to 6 digits (HS6), so this step works out, for each HS6 product, the share
+of its 2024 value that is on the tariff list (`hs6_share`). Step 4 applies that share to
+U.S. export data in U.S. codes.
 
 ```{r cimt}
 # skip = 1 skips the "Imports" title line. The 3 citation lines at the bottom
@@ -141,103 +89,124 @@ cimt <- read_csv(f_cimt, skip = 1, col_types = cols(.default = "c")) |>
 
 sum(cimt$value) / 1e9     # total imports from the U.S., C$ billions (~378 for 2024)
 
-industry <- concord |>
-  left_join(cimt, by = "hs10") |>
-  mutate(value = replace_na(value, 0)) |>
-  group_by(us_code) |>
-  summarise(any_tariffed   = any(tariffed),
-            value_total    = sum(value),
-            value_tariffed = sum(value[tariffed]),
-            .groups = "drop") |>
-  mutate(share_tariffed = if_else(value_total > 0, value_tariffed / value_total, 0)) |>
-  filter(any_tariffed)
+hs6_share <- cimt |>
+  mutate(hs6 = str_sub(hs10, 1, 6), tariffed = str_sub(hs10, 1, 8) %in% tariffs$hs8) |>
+  group_by(hs6) |>
+  summarise(value_total = sum(value), value_tariffed = sum(value[tariffed]), .groups = "drop") |>
+  mutate(tshare = if_else(value_total > 0, value_tariffed / value_total, 0),
+         sector = sector_of(str_sub(hs6, 1, 2))) |>
+  filter(tshare > 0)
 
-# Most exposed industries by tariffed trade
-industry |> arrange(desc(value_tariffed)) |> head(15)
-
-# The same, split by sector: tariffed trade in that sector's products only.
-# An industry can appear in several sectors (e.g. steel mills also make some
-# machinery parts); its sector shares add up to its total share above.
-industry_sector <- concord |>
-  left_join(cimt, by = "hs10") |>
-  mutate(value = replace_na(value, 0)) |>
-  group_by(us_code) |>
-  mutate(value_total = sum(value)) |>
-  filter(tariffed) |>
-  group_by(us_code, sector) |>
-  summarise(value_total    = first(value_total),
-            value_tariffed = sum(value),
-            .groups = "drop") |>
-  mutate(share_tariffed = if_else(value_total > 0, value_tariffed / value_total, 0))
-
-# Tariffed trade by sector, C$ billions (autos ~38, steel ~13 for 2024)
-industry_sector |> group_by(sector) |> summarise(bn = sum(value_tariffed) / 1e9) |> arrange(desc(bn))
+nrow(hs6_share)                       # HS6 products with tariffed trade
+sum(hs6_share$value_tariffed) / 1e9         # tariffed imports, C$ billions (~72)
+count(hs6_share, fully = tshare == 1)       # HS6 fully on the list vs. partly
+# Tariff lines with no 2024 imports from the U.S. (no trade, so no weight)
+anti_join(tariffs, cimt |> transmute(hs8 = str_sub(hs10, 1, 8)), by = "hs8") |> nrow()
 ```
 
-### Weight by export intensity (same method as the Canada page)
+## 3. U.S. export products → U.S. industries (Census concordance)
 
-The Canada page weights jobs by tariffed exports to the U.S. ÷ exports to the
-world. The mirror here is tariffed exports to Canada ÷ U.S. exports to the
-world, which is the tariffed share above × the share of the industry's
-exports that go to Canada (from the Census trade API).
+The Census commodity concordance maps every 10-digit Schedule B code (the
+U.S. export classification) to a U.S. NAICS code, almost always 6 digits. A
+few Census groups end in X (e.g. `31131X` sugar): they are read as the
+shorter code (`31131`). NAICS 9xxxxx codes (scrap, used goods, returns,
+special provisions) are not industries and are dropped.
 
-Needs a free key from https://api.census.gov/data/key_signup.html saved in
-`.Renviron` as `CENSUS_API_KEY=...` (restart R after adding it). The results
-are saved to `us_exports_2024.csv`, so the API is only called once.
+```{r concordance}
+read_conc <- function(zipfile) {
+  f <- unzip(zipfile, exdir = tempdir())
+  x <- read_lines(f, locale = locale(encoding = "latin1"))
+  tibble(rec = str_sub(x, 1, 1), schedb = str_sub(x, 2, 11), naics = str_trim(str_sub(x, 240, 245))) |>
+    filter(rec == "1", naics != "")              # record type 1 = exports (Schedule B)
+}
+# July first, so its NAICS wins where the two editions differ
+schedb <- map(f_conc, read_conc) |> list_rbind() |>
+  distinct(schedb, .keep_all = TRUE) |>
+  transmute(schedb, us_code = str_remove(naics, "X+$")) |>
+  filter(!str_starts(us_code, "9"))
+
+nrow(schedb)                              # ~9,700 export codes
+count(schedb, digits = nchar(us_code))    # almost all 6
+```
+
+## 4. Export weight per U.S. industry
+
+Same method as the Canada page: tariffed exports to Canada ÷ exports to the
+world, per industry. For each Schedule B code, tariffed exports to Canada =
+its 2024 exports to Canada × the tariffed share of its HS6 (step 2).
+
+Exports come from the Census trade API. Needs a free key from
+https://api.census.gov/data/key_signup.html saved in `.Renviron` as
+`CENSUS_API_KEY=...` (restart R after adding it). Saved to
+`us_exports_hs10_2024.csv`, so the API is only called once.
 
 ```{r export_intensity}
-f_exports <- "us_exports_2024.csv"
+f_exports <- "us_exports_hs10_2024.csv"
 
-# Exports to Canada and to the world for one industry code (2024 total, US$)
-get_one <- function(code) {
-  q <- function(extra) {
-    url <- paste0("https://api.census.gov/data/timeseries/intltrade/exports/naics",
-                  "?get=NAICS,ALL_VAL_YR&time=2024-12&NAICS=", code, extra,
-                  "&key=", Sys.getenv("CENSUS_API_KEY"))
-    txt <- tryCatch(paste(readLines(url, warn = FALSE), collapse = ""), error = \(e) "")
-    if (txt == "" || startsWith(txt, "<")) return(NA_real_)
-    as.numeric(jsonlite::fromJSON(txt)[2, 2])
-  }
-  Sys.sleep(0.2)
-  tibble(us_code = code, canada = q("&CTY_CODE=1220"), world = q(""))
+# All 10-digit Schedule B codes, 2024 total exports (US$); cty = "1220" for Canada, "" for the world
+get_exports <- function(cty) {
+  url <- paste0("https://api.census.gov/data/timeseries/intltrade/exports/hs",
+                "?get=E_COMMODITY,ALL_VAL_YR&COMM_LVL=HS10&time=2024-12",
+                if (cty != "") paste0("&CTY_CODE=", cty) else "",
+                "&key=", Sys.getenv("CENSUS_API_KEY"))
+  txt <- paste(readLines(url, warn = FALSE), collapse = "")
+  if (startsWith(txt, "<")) stop("Census API error: check CENSUS_API_KEY")
+  m <- jsonlite::fromJSON(txt)
+  tibble(schedb = m[-1, 1], value = as.numeric(m[-1, 2]))
 }
 
 if (file.exists(f_exports)) {
-  exports <- read_csv(f_exports, col_types = cols(us_code = "c"))
+  exports <- read_csv(f_exports, col_types = cols(schedb = "c"))
 } else {
-  exports <- map(industry$us_code, get_one, .progress = TRUE) |> list_rbind()
-  # Codes the API doesn't publish: use the parent code (one digit shorter)
-  missing <- exports |> filter(is.na(world)) |> pull(us_code)
-  if (length(missing) > 0) {
-    parents <- map(str_sub(missing, 1, -2), get_one) |> list_rbind() |>
-      mutate(us_code = missing)
-    exports <- exports |> filter(!is.na(world)) |> bind_rows(parents)
-  }
+  exports <- full_join(get_exports("") |> rename(world = value),
+                       get_exports("1220") |> rename(canada = value), by = "schedb") |>
+    mutate(across(c(world, canada), \(x) replace_na(x, 0)))
   write_csv(exports, f_exports)
 }
 
-industry <- industry |>
-  left_join(exports, by = "us_code") |>
-  mutate(canada_share = canada / world,
-         share_tariffed_canada_only = share_tariffed,         # old weight, for reference
-         share_tariffed = share_tariffed * canada_share)      # Canada-style weight
+sum(exports$world) / 1e9       # U.S. exports to the world, US$ billions (~2,070 for 2024)
+sum(exports$canada) / 1e9      # to Canada (~350)
 
-# Any industry still without export data: fix by hand in us_exports_2024.csv
-filter(industry, is.na(share_tariffed)) |> select(us_code, value_tariffed)
-stopifnot(!any(is.na(industry$share_tariffed)))
+flows <- exports |>
+  left_join(schedb, by = "schedb") |>
+  mutate(hs6 = str_sub(schedb, 1, 6)) |>
+  left_join(select(hs6_share, hs6, tshare, sector), by = "hs6") |>
+  mutate(tshare = replace_na(tshare, 0),
+         canada_tariffed = canada * tshare)
 
-industry |> select(us_code, share_tariffed_canada_only, canada_share, share_tariffed) |>
-  arrange(desc(share_tariffed)) |> head(15)
+# Exports with no industry (special codes): share of tariffed exports, should be tiny
+flows |> summarise(no_industry = sum(canada_tariffed[is.na(us_code)]) / sum(canada_tariffed))
+flows <- filter(flows, !is.na(us_code))
 
-# Same Canada-style weight for each sector
-industry_sector <- industry_sector |>
-  left_join(select(industry, us_code, canada_share), by = "us_code") |>
-  mutate(share_tariffed = share_tariffed * canada_share)
+# A shorter code and one of its own 6-digit codes can't both be listed (jobs
+# would count twice): fold the longer one into the shorter.
+codes <- unique(flows$us_code)
+fold <- map_chr(codes, \(u) { p <- codes[str_starts(u, codes) & u != codes]
+                              if (length(p) > 0) p[which.min(nchar(p))] else u })
+flows <- flows |> mutate(us_code = set_names(fold, codes)[us_code])
 
-# Check: sector weights add up to each industry's total weight
-industry_sector |> group_by(us_code) |> summarise(w = sum(share_tariffed)) |>
-  left_join(select(industry, us_code, share_tariffed), by = "us_code") |>
-  filter(abs(w - share_tariffed) > 1e-9)      # should be 0 rows
+industry <- flows |>
+  group_by(us_code) |>
+  summarise(world = sum(world), canada = sum(canada),
+            value_tariffed = sum(canada_tariffed), .groups = "drop") |>
+  filter(value_tariffed > 0) |>
+  mutate(share_tariffed = value_tariffed / world)       # the weight
+
+nrow(industry)                                # exposed industries
+count(industry, digits = nchar(us_code))      # nearly all 6-digit
+stopifnot(!any(is.na(industry$share_tariffed)), all(industry$world > 0))
+industry |> arrange(desc(value_tariffed)) |> head(15)
+
+# The same for each sector: tariffed exports to Canada of that sector's
+# products only. Sector weights add up to each industry's total weight.
+industry_sector <- flows |>
+  filter(canada_tariffed > 0) |>
+  group_by(us_code, sector) |>
+  summarise(value_tariffed = sum(canada_tariffed), .groups = "drop") |>
+  left_join(select(industry, us_code, world), by = "us_code") |>
+  mutate(share_tariffed = value_tariffed / world)
+
+industry_sector |> group_by(sector) |> summarise(bn = sum(value_tariffed) / 1e9) |> arrange(desc(bn))
 ```
 
 ## 5. County employment (QCEW)
@@ -278,8 +247,10 @@ county_ind |> summarise(cells = n(), suppressed_cells = sum(suppressed))
 
 QCEW hides jobs in small cells (they show as 0). This takes the statewide
 total for each industry, subtracts what the counties show, and shares the
-rest among the suppressed counties by number of establishments. (The state
-total also includes jobs with no county, so this slightly overstates.)
+rest among the suppressed counties: by number of establishments in the
+industry (`size_basis = "industry"`), or by establishments × the county's
+average establishment size (`"county"`). (The state total also includes jobs
+with no county, so this slightly overstates.)
 
 Then two caps keep the filled-in jobs realistic: they can't exceed what's
 left of the county's published 3-digit industry total, or of its total
@@ -302,11 +273,13 @@ if (allocate_suppressed) {
            industry_code %in% industry$us_code, !suppressed) |>
     transmute(state = str_sub(area_fips, 1, 2), industry_code, state_emp = emp)
 
-  # Step A: fill in suppressed cells, weighted by establishments x average size
+  # Step A: fill in suppressed cells. size_basis "industry": shared by
+  # establishments (each gets the industry's average size in the state);
+  # "county": by establishments x the county's average size, all industries.
   county_ind <- county_ind |>
     left_join(county_priv, by = "area_fips") |>
     mutate(state = str_sub(area_fips, 1, 2),
-           wt    = estabs * replace_na(avg_size, 1)) |>
+           wt    = if (size_basis == "industry") estabs else estabs * replace_na(avg_size, 1)) |>
     group_by(state, industry_code) |>
     mutate(shown_emp = sum(emp[!suppressed]),
            hid_wt    = sum(wt[suppressed])) |>

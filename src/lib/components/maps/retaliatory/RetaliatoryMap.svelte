@@ -158,10 +158,8 @@
 		<p>All layers on this map are based on counter-tariffs as of {selection.list.asOf}.</p>
 		<ul>
 			<li>Complete list of U.S. products subject to counter-tariffs (Department of Finance Canada)</li>
-			<li>HS10 to NAICS concordance, imports (Statistics Canada)</li>
-			<li>NAICS Canada 2022 classification structure (Statistics Canada)</li>
 			<li>Canadian International Merchandise Trade Web Application, 2024 imports from the U.S. (Statistics Canada Catalogue No. 71-607-X2021004)</li>
-			<li>U.S. international trade in goods by NAICS, 2024 exports (U.S. Census Bureau)</li>
+			<li>U.S. exports by Schedule B product, 2024, and Schedule B to NAICS concordance (U.S. Census Bureau)</li>
 			<li>Quarterly Census of Employment and Wages, 2024 annual averages (U.S. Bureau of Labor Statistics)</li>
 			<li>LEHD Origin-Destination Employment Statistics (LODES 8), 2023 (U.S. Census Bureau)</li>
 			<li>County boundaries, 2024 cartographic boundary file (U.S. Census Bureau)</li>
