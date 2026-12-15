@@ -118,7 +118,8 @@ export const US_VIEW = { center: [-96, 38.5], zoom: 3.4, minZoom: 1, maxZoom: 11
 // What to colour the map by, in toggle order. `breaks`: all goods; `sectorBreaks`:
 // every sector (same set for all six, so their maps compare directly). 4 class
 // breaks -> 5 classes, from the December 2026 run (county quintiles, pooled across
-// sectors for `sectorBreaks`, rounded). Work and home share their scales.
+// sectors for `sectorBreaks`, rounded; businesses re-checked after the U.S. NAICS
+// 6-digit run). Work and home share their scales.
 const JOBS_BREAKS = { percent: [0.0025, 0.005, 0.01, 0.02], count: [25, 100, 500, 2000] };
 const JOBS_SECTOR_BREAKS = { percent: [0.00025, 0.0005, 0.001, 0.0025], count: [5, 25, 100, 250] };
 export const LAYERS = [
@@ -147,7 +148,7 @@ export const LAYERS = [
 		unit: { percent: '% of businesses', count: 'number of businesses' },
 		suffix: { percent: '_bus_pct', count: '_bus' },
 		breaks: { percent: [0.01, 0.015, 0.02, 0.03], count: [10, 25, 100, 500] },
-		sectorBreaks: { percent: [0.0025, 0.005, 0.01, 0.015], count: [2, 5, 10, 25] }
+		sectorBreaks: { percent: [0.001, 0.0025, 0.005, 0.01], count: [2, 5, 10, 25] }
 	},
 	{
 		value: 'politics',

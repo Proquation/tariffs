@@ -167,7 +167,7 @@ if (file.exists(f_exports)) {
 sum(exports$world) / 1e9       # U.S. exports to the world, US$ billions (~2,070 for 2024)
 sum(exports$canada) / 1e9      # to Canada (~350)
 
-flows <- exports |>
+trade <- exports |>
   left_join(schedb, by = "schedb") |>
   mutate(hs6 = str_sub(schedb, 1, 6)) |>
   left_join(select(hs6_share, hs6, tshare, sector), by = "hs6") |>
@@ -175,17 +175,17 @@ flows <- exports |>
          canada_tariffed = canada * tshare)
 
 # Exports with no industry (special codes): share of tariffed exports, should be tiny
-flows |> summarise(no_industry = sum(canada_tariffed[is.na(us_code)]) / sum(canada_tariffed))
-flows <- filter(flows, !is.na(us_code))
+trade |> summarise(no_industry = sum(canada_tariffed[is.na(us_code)]) / sum(canada_tariffed))
+trade <- filter(trade, !is.na(us_code))
 
 # A shorter code and one of its own 6-digit codes can't both be listed (jobs
 # would count twice): fold the longer one into the shorter.
-codes <- unique(flows$us_code)
+codes <- unique(trade$us_code)
 fold <- map_chr(codes, \(u) { p <- codes[str_starts(u, codes) & u != codes]
                               if (length(p) > 0) p[which.min(nchar(p))] else u })
-flows <- flows |> mutate(us_code = set_names(fold, codes)[us_code])
+trade <- trade |> mutate(us_code = set_names(fold, codes)[us_code])
 
-industry <- flows |>
+industry <- trade |>
   group_by(us_code) |>
   summarise(world = sum(world), canada = sum(canada),
             value_tariffed = sum(canada_tariffed), .groups = "drop") |>
@@ -199,7 +199,7 @@ industry |> arrange(desc(value_tariffed)) |> head(15)
 
 # The same for each sector: tariffed exports to Canada of that sector's
 # products only. Sector weights add up to each industry's total weight.
-industry_sector <- flows |>
+industry_sector <- trade |>
   filter(canada_tariffed > 0) |>
   group_by(us_code, sector) |>
   summarise(value_tariffed = sum(canada_tariffed), .groups = "drop") |>
@@ -612,6 +612,98 @@ writeLines(jsonlite::toJSON(list(codes    = msa_out$cbsa,
 ```
 
 Copy `web/msa.json` to `static/data/retaliatory/` too.
+
+## 10. Data package for sharing
+
+Writes the intermediate and final tables to `data_package/`, with a README
+that describes every column, ready to zip and send. Run it after a full run
+(it uses tables from steps 1-8). Nothing here is used by the website.
+
+```{r package}
+pkg <- "data_package"
+dir.create(pkg, showWarnings = FALSE)
+# Plain numbers (no 1e-04), shares rounded to 6 decimals, codes kept as text
+w <- function(x, f) {
+  old <- options(scipen = 999); on.exit(options(old))
+  x <- mutate(x, across(where(is.double), \(v) round(v, 6)))
+  utils::write.csv(x, file.path(pkg, f), row.names = FALSE, na = "", fileEncoding = "UTF-8")
+}
+sector_names <- c(autos = "Motor vehicles and parts", steel = "Steel", alum = "Aluminum",
+                  mach = "Machinery, appliances and electrical", wood = "Wood and paper",
+                  other = "Food, clothing and other goods")
+
+# 1. Tariff lines and their sector
+w(tariffs |> transmute(hs8, sector, sector_name = sector_names[sector]), "01_tariff_lines_hs8.csv")
+
+# 2. Tariffed share of each HS6 product (Canada's 2024 imports from the U.S.)
+w(hs6_share |> transmute(hs6, sector, import_value_cad = value_total,
+                         tariffed_value_cad = value_tariffed, tariffed_share = round(tshare, 6)),
+  "02_hs6_tariffed_share.csv")
+
+# 3. Schedule B -> U.S. NAICS concordance as used
+w(schedb |> rename(schedule_b = schedb, naics = us_code), "03_schedule_b_to_naics.csv")
+
+# 4. U.S. exports by Schedule B code, with the tariffed part going to Canada
+w(trade |> transmute(schedule_b = schedb, hs6, naics = us_code, sector,
+                     exports_world_usd = world, exports_canada_usd = canada,
+                     tariffed_share = round(tshare, 6),
+                     tariffed_exports_canada_usd = round(canada_tariffed)),
+  "04_us_exports_schedule_b_2024.csv")
+
+# 5-6. Export weight per industry, all goods and by sector
+w(industry |> transmute(naics = us_code, naics_digits = nchar(us_code),
+                        exports_world_usd = world, exports_canada_usd = canada,
+                        tariffed_exports_canada_usd = round(value_tariffed),
+                        weight = round(share_tariffed, 6)) |> arrange(desc(weight)),
+  "05_industry_weights.csv")
+w(industry_sector |> transmute(naics = us_code, sector,
+                               tariffed_exports_canada_usd = round(value_tariffed),
+                               weight = round(share_tariffed, 6)),
+  "06_industry_weights_by_sector.csv")
+
+# 7. County x industry private jobs (QCEW 2024), with estimates for hidden cells
+w(county_ind |> transmute(area_fips, naics = industry_code, establishments = estabs,
+                          jobs = round(emp, 1), jobs_estimated = suppressed),
+  "07_county_industry_jobs.csv")
+
+# 8. County results, one row per county x list (all goods and each sector)
+lists <- c(scenario, paste0(scenario, "_", names(sector_names)))
+county_long <- map(lists, \(l) {
+  g <- \(suffix) { col <- paste0(l, suffix); if (col %in% names(lookup)) lookup[[col]] else NA }
+  tibble(area_fips = lookup$area_fips, county = lookup$name,
+         goods = if (l == scenario) "all" else str_remove(l, paste0(scenario, "_")),
+         employees_work = g("_jobs"), employees_work_pct = g("_pct"),
+         share_estimated = g("_imputed"),
+         employees_home = g("_home"), employees_home_pct = g("_home_pct"),
+         businesses = g("_bus"), businesses_pct = g("_bus_pct"),
+         all_jobs = lookup$all_emp, all_establishments = lookup$all_estabs,
+         all_jobs_of_residents = if ("all_res" %in% names(lookup)) lookup$all_res else NA,
+         rep_margin_2024 = lookup$rep_margin)
+}) |> list_rbind()
+w(county_long, "08_county_exposure.csv")
+
+# 9. Metro results: numerators and denominators summed over each metro's counties
+metro_long <- county_long |>
+  inner_join(msa, by = "area_fips") |>
+  group_by(cbsa, metro = name, goods) |>
+  summarise(across(c(employees_work, employees_home, businesses, all_jobs,
+                     all_establishments, all_jobs_of_residents), \(x) sum(x, na.rm = TRUE)),
+            .groups = "drop") |>
+  mutate(employees_work_pct = employees_work / all_jobs,
+         employees_home_pct = employees_home / all_jobs_of_residents,
+         businesses_pct     = businesses / all_establishments)
+w(metro_long, "09_metro_exposure.csv")
+
+# 10. LODES county-to-county flows (large, ~30 MB)
+if (exists("flows")) w(flows |> rename(work_county = w, home_county = h,
+                                       all_jobs = all, goods_jobs = goods),
+                       "10_lodes_county_flows.csv")
+
+# README: a copy of data_package_README.md (in this folder) with today's date
+writeLines(c(readLines("data_package_README.md"), "", paste("Generated:", Sys.Date())),
+           file.path(pkg, "README.md"))
+list.files(pkg)
+```
 
 ## 9. County shapes for the map (only when the boundaries change)
 
