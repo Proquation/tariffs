@@ -21,9 +21,13 @@ leading zeros (e.g. HS `0402…`, county `01001`).
 - **Businesses** = establishments in exposed industries / all establishments
   in the county. Not weighted.
 - **Hidden job counts**: where BLS withholds a county's jobs in an industry,
-  the state total minus the published counties is shared among the hidden
-  counties by their establishments in the industry, then capped at the
-  county's 3-digit industry total and its total private jobs.
+  we estimate them. First guess: the cell's establishments × the industry's
+  average establishment size in the state. Where BLS hides a county's 4-, 5-
+  or 6-digit figure that County Business Patterns 2023 publishes, the guesses
+  are moved halfway towards CBP (scaled to QCEW levels). The guesses are then adjusted to add
+  up to every published total that contains them (the county's 3-, 4- and
+  5-digit industry totals and the state's 6-digit total, minus published
+  cells), and capped at the county's unpublished private jobs.
 - **Exposed industry**: an industry with any tariffed exports to Canada.
 - **Sectors**: tariffed products grouped by HS chapter (first 2 digits).
   Employees add up across sectors to the all-goods total; businesses do not.
@@ -38,7 +42,7 @@ leading zeros (e.g. HS `0402…`, county `01001`).
 | `04_us_exports_schedule_b_2024.csv` | U.S. export product | `schedule_b`; `hs6`; `naics`; `sector`; `exports_world_usd`, `exports_canada_usd` (US$); `tariffed_share` from file 02; `tariffed_exports_canada_usd` = exports to Canada x tariffed share |
 | `05_industry_weights.csv` | Exposed U.S. industry | `naics`; `naics_digits`; exports to the world and to Canada, tariffed exports to Canada (US$); `weight` = tariffed exports to Canada / exports to the world |
 | `06_industry_weights_by_sector.csv` | Industry x sector | `naics`; `sector`; `tariffed_exports_canada_usd`; `weight` (sector weights add up to the industry weight) |
-| `07_county_industry_jobs.csv` | County x exposed industry | `area_fips`; `naics`; `establishments`; `jobs` private jobs, annual average; `jobs_estimated` TRUE where BLS withholds the count and the value is our estimate |
+| `07_county_industry_jobs.csv` | County x exposed industry | `area_fips`; `naics`; `establishments`; `jobs` private jobs, annual average; `jobs_estimated` TRUE where BLS withholds the count and the value is our estimate; `estimated_from` the tightest published total the estimate was fitted to (`published`, `county 4-5 digit total`, `CBP`, `county 3-digit total`, `state total`) |
 | `08_county_exposure.csv` | County x goods (all, or one sector) | `area_fips`; `county`; `goods`; `employees_work`, `employees_work_pct`; `share_estimated` share of `employees_work` from estimated cells; `employees_home`, `employees_home_pct`; `businesses`, `businesses_pct`; `all_jobs`; `all_establishments`; `all_jobs_of_residents`; `rep_margin_2024` (Republican minus Democratic share) |
 | `09_metro_exposure.csv` | Metro area x goods | `cbsa`; `metro`; `goods`; the counts from file 08 summed over the metro's counties; percentages = summed counts / summed totals |
 | `10_lodes_county_flows.csv` | Work county x home county | `work_county`; `home_county`; `year` (2023; Michigan 2021; Alaska not available); `all_jobs` (LODES S000); `goods_jobs` (SI01, goods-producing) |
@@ -53,6 +57,7 @@ excluded. Metro areas use the July 2023 OMB delineation.
 - Statistics Canada: Canadian International Merchandise Trade, 2024 imports from the United States, HS10
 - U.S. Census Bureau: international trade API, 2024 exports by Schedule B; commodity concordance (January and July 2024)
 - U.S. Bureau of Labor Statistics: Quarterly Census of Employment and Wages, 2024 annual averages
+- U.S. Census Bureau: County Business Patterns, 2023 (backup for hidden QCEW cells)
 - U.S. Census Bureau: LEHD Origin-Destination Employment Statistics (LODES 8), 2023
 - U.S. Census Bureau: 2024 county cartographic boundaries; OMB July 2023 CBSA delineation
 - 2024 presidential results by county: tonmcg/US_County_Level_Election_Results_08-24

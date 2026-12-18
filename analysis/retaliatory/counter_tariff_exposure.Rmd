@@ -40,6 +40,17 @@ allocate_suppressed <- TRUE
 #               industry's average size in the state)
 #   "county":   by establishments x the county's average size, all industries
 size_basis <- "industry"
+# Hidden cells are also fitted to the county's published 3-, 4- and 5-digit
+# totals (TRUE). FALSE = the earlier method (state totals only).
+use_county_totals <- TRUE
+# County Business Patterns as a backup where QCEW hides a county's 4- to 6-digit
+# total (Step 5). Needs cbp23co.zip in this folder, or CENSUS_API_KEY set
+# (downloaded once, then cached as cbp2023_county_naics456.csv).
+use_cbp  <- TRUE
+cbp_year <- 2023
+# Re-estimate a sample of published cells as if hidden and report the errors
+# (Step 5b). Takes a few minutes; turn off once checked.
+run_validation <- TRUE
 
 # Employees by home county (step 8a): LODES commuting flows. The files are
 # downloaded once into this folder (~2 GB in total) and summed to counties.
@@ -231,91 +242,81 @@ county_total <- qcew |>
   filter(agglvl_code == "70", own_code == "0", is_county(area_fips)) |>
   select(area_fips, all_emp_2024 = emp, all_estabs_2024 = estabs)
 
-# Private jobs in the tariffed industries, by county (agglvl 74-78 = sector to 6-digit)
-county_ind <- qcew |>
-  filter(own_code == "5", agglvl_code %in% as.character(74:78),
-         is_county(area_fips), industry_code %in% industry$us_code)
+# Fill-in functions (and the CBP reader) live in fill_hidden_jobs.R
+source("fill_hidden_jobs.R")
+```
+
+### Fill in hidden cells
+
+QCEW hides jobs in small cells (they show as 0, with establishments still
+published). Each hidden county × 6-digit cell is estimated in three steps:
+
+1. **First guess**: its establishments × the industry's average establishment
+   size in the state (`size_basis = "industry"`), or × the county's average
+   size for all industries (`"county"`).
+2. **CBP backup** (`use_cbp`): where QCEW hides a county's 4-, 5- or
+   6-digit figure but County Business Patterns publishes it, the first
+   guesses under it are moved halfway (geometrically, `cbp_weight = 0.5`)
+   towards CBP's figure (scaled to QCEW levels by the QCEW/CBP ratio for that
+   industry in the state, or nationally) minus the published QCEW cells. Half
+   weight hedges against differences between the two sources; in tests it was
+   nearly as good as full weight when CBP was exact and better when it wasn't.
+3. **Fit to published totals**: the guesses are adjusted until they add up to
+   every published total that contains them: the county's 5-, 4- and 3-digit
+   totals (`use_county_totals`) and the state's 6-digit total, each minus the
+   published cells under it. These are exact sums in QCEW, so CBP and the
+   first guess only decide how each leftover is shared, never the leftover
+   itself.
+
+A last cap keeps filled-in jobs within the county's unpublished private jobs.
+Unlike CBP, QCEW counts every employer (CBP drops cells with fewer than 3
+establishments and leaves out crop and animal production), so QCEW stays the
+base and CBP only helps where QCEW is silent.
+
+```{r suppression}
+cbp <- NULL
+if (allocate_suppressed && use_cbp) {
+  cbp <- read_cbp_county(cbp_year)
+  cat("CBP", cbp_year, ":", nrow(cbp), "county x 4- to 6-digit cells\n")
+}
+
+if (allocate_suppressed) {
+  fill <- fill_hidden_jobs(qcew, industry$us_code, is_county, cbp = cbp,
+                           size_basis = size_basis,
+                           use_county_totals = use_county_totals)
+  county_ind <- fill$exposed
+  # Checks: IPF should end with relative errors near 0 (state is matched exactly)
+  str(fill$diagnostics[c("hidden_cells", "ipf_iterations", "ipf_relative_error",
+                         "cbp_counties_matched", "cbp_cells_used", "cbp_calibration")])
+  # CBP vs QCEW where both publish: the closer, the more CBP can help
+  fill$diagnostics$cbp_agreement
+  fill$diagnostics$exposed_jobs_by_source
+} else {
+  county_ind <- qcew |>
+    filter(own_code == "5", agglvl_code %in% as.character(74:78),
+           is_county(area_fips), industry_code %in% industry$us_code) |>
+    transmute(area_fips, industry_code, suppressed, estabs, emp,
+              source = if_else(suppressed, "hidden (0)", "published"))
+}
 
 # Industry codes QCEW doesn't publish at county level (fix by moving up a digit)
 setdiff(industry$us_code, county_ind$industry_code)
-
-# How much is hidden by suppression?
-county_ind |> summarise(cells = n(), suppressed_cells = sum(suppressed))
+county_ind |> count(source, wt = emp, name = "jobs")
 ```
 
-### Fill in suppressed cells (optional)
+### 5b. How good are the estimates? (optional)
 
-QCEW hides jobs in small cells (they show as 0). This takes the statewide
-total for each industry, subtracts what the counties show, and shares the
-rest among the suppressed counties: by number of establishments in the
-industry (`size_basis = "industry"`), or by establishments × the county's
-average establishment size (`"county"`). (The state total also includes jobs
-with no county, so this slightly overstates.)
+Hides a random sample of small published cells (1-4 establishments) and their
+county 4- and 5-digit totals, re-estimates them with each method, and compares
+with the true published values. Lower error = better. If the CBP rows aren't
+better than "+ county 3-5 digit totals", set `use_cbp <- FALSE`.
 
-Then two caps keep the filled-in jobs realistic: they can't exceed what's
-left of the county's published 3-digit industry total, or of its total
-private jobs.
-
-```{r suppression}
-if (allocate_suppressed) {
-
-  # County private jobs and establishments (for average size and the final cap)
-  county_priv <- qcew |>
-    filter(agglvl_code == "71", own_code == "5", is_county(area_fips)) |>
-    transmute(area_fips,
-              avg_size = if_else(estabs > 0, emp / estabs, NA),
-              priv_cap = if_else(suppressed, NA, emp))
-
-  # Statewide totals for each industry
-  state_ind <- qcew |>
-    filter(own_code == "5", agglvl_code %in% as.character(54:58),
-           str_ends(area_fips, "000"), area_fips != "US000",
-           industry_code %in% industry$us_code, !suppressed) |>
-    transmute(state = str_sub(area_fips, 1, 2), industry_code, state_emp = emp)
-
-  # Step A: fill in suppressed cells. size_basis "industry": shared by
-  # establishments (each gets the industry's average size in the state);
-  # "county": by establishments x the county's average size, all industries.
-  county_ind <- county_ind |>
-    left_join(county_priv, by = "area_fips") |>
-    mutate(state = str_sub(area_fips, 1, 2),
-           wt    = if (size_basis == "industry") estabs else estabs * replace_na(avg_size, 1)) |>
-    group_by(state, industry_code) |>
-    mutate(shown_emp = sum(emp[!suppressed]),
-           hid_wt    = sum(wt[suppressed])) |>
-    ungroup() |>
-    left_join(state_ind, by = c("state", "industry_code")) |>
-    mutate(emp = if_else(suppressed & !is.na(state_emp) & hid_wt > 0,
-                         pmax(state_emp - shown_emp, 0) * wt / hid_wt,
-                         emp))
-
-  # Step B: cap at the county's published 3-digit industry total
-  sub3 <- qcew |>
-    filter(own_code == "5", agglvl_code == "75", is_county(area_fips), !suppressed) |>
-    transmute(area_fips, p3 = industry_code, cap3 = emp)
-
-  county_ind <- county_ind |>
-    mutate(p3 = str_sub(industry_code, 1, 3)) |>
-    left_join(sub3, by = c("area_fips", "p3")) |>
-    group_by(area_fips, p3) |>
-    mutate(room  = cap3 - sum(emp[!suppressed]),
-           alloc = sum(emp[suppressed]),
-           emp   = if_else(suppressed & !is.na(cap3) & alloc > room,
-                           emp * pmax(room, 0) / alloc, emp)) |>
-    ungroup()
-
-  # Step C: cap at the county's total private jobs
-  county_ind <- county_ind |>
-    group_by(area_fips) |>
-    mutate(room  = priv_cap - sum(emp[!suppressed]),
-           alloc = sum(emp[suppressed]),
-           emp   = if_else(suppressed & !is.na(priv_cap) & alloc > room,
-                           emp * pmax(room, 0) / alloc, emp)) |>
-    ungroup() |>
-    select(area_fips, industry_code, suppressed, estabs, emp)
-
-  # How many jobs were filled in? (report this in the methodology)
-  county_ind |> filter(suppressed) |> summarise(jobs_allocated = sum(emp))
+```{r validation}
+if (allocate_suppressed && run_validation) {
+  validation <- validate_fill(qcew, industry$us_code, is_county, cbp = cbp,
+                              n_test = 3000, max_estabs = 4)
+  write_csv(validation, "fill_validation.csv")
+  validation
 }
 ```
 
@@ -667,7 +668,8 @@ w(industry_sector |> transmute(naics = us_code, sector,
 
 # 7. County x industry private jobs (QCEW 2024), with estimates for hidden cells
 w(county_ind |> transmute(area_fips, naics = industry_code, establishments = estabs,
-                          jobs = round(emp, 1), jobs_estimated = suppressed),
+                          jobs = round(emp, 1), jobs_estimated = suppressed,
+                          estimated_from = source),
   "07_county_industry_jobs.csv")
 
 # 8. County results, one row per county x list (all goods and each sector)
@@ -726,4 +728,57 @@ tippecanoe -o us-counties.pmtiles -l counties -Z2 -z10 \
 counties |>
   select(area_fips) |>
   st_write("web/counties_geometry.geojson", delete_dsn = TRUE, quiet = TRUE)
+```
+
+## 11. Compare with the CBP-based estimate (optional)
+
+A colleague's version uses County Business Patterns at 4-digit NAICS with
+4-digit weights (`all_counties_employment_exposure.csv`). This splits the gap
+between the two into its parts by changing one thing at a time:
+
+- **A** this method (6-digit weights × QCEW 6-digit jobs, hidden cells filled)
+- **B** 4-digit weights × the same QCEW jobs, summed to 4 digits (effect of the weight level)
+- **C** 4-digit weights × CBP 4-digit jobs (adds the effect of CBP: no cells under 3 establishments, March 2023, no government)
+- **D** the colleague's file (adds their weights: Canadian import values, whole HS6 counted, values split evenly across industries)
+
+Percentages for A–C use QCEW all jobs; D is shown both with its own CBP
+denominator and with QCEW's.
+
+```{r compare_cbp}
+f_other <- "all_counties_employment_exposure.csv"
+if (file.exists(f_other) && exists("fill") && !is.null(cbp)) {
+  # 4-digit weights: tariffed exports ÷ world exports over every 6-digit
+  # industry in the 4-digit group (including ones with no tariffed goods)
+  w4 <- trade |>
+    group_by(naics4 = str_sub(us_code, 1, 4)) |>
+    summarise(w4 = sum(canada_tariffed) / sum(world), .groups = "drop") |>
+    filter(w4 > 0)
+
+  A <- county |> select(area_fips, A = emp_w)
+  B <- fill$cells |> filter(is_county(area_fips)) |>
+    group_by(area_fips, naics4 = str_sub(industry_code, 1, 4)) |>
+    summarise(emp = sum(emp), .groups = "drop") |>
+    inner_join(w4, by = "naics4") |>
+    group_by(area_fips) |> summarise(B = sum(emp * w4))
+  C <- cbp |> filter(nchar(naics) == 4) |> rename(naics4 = naics) |> inner_join(w4, by = "naics4") |>
+    group_by(area_fips = county_fips) |> summarise(C = sum(emp * w4))
+  D <- read_csv(f_other, col_types = cols(GEOID = "c")) |>
+    transmute(area_fips = str_pad(GEOID, 5, pad = "0"), D = S338_E, D_own_pct = S338_2)
+
+  cmp <- county_total |> select(area_fips, all = all_emp_2024) |>
+    left_join(A, by = "area_fips") |> left_join(B, by = "area_fips") |>
+    left_join(C, by = "area_fips") |> left_join(D, by = "area_fips") |>
+    mutate(across(A:D, \(x) replace_na(x, 0)))
+
+  steps <- tibble(
+    version = c("A this method", "B 4-digit weights, QCEW", "C 4-digit weights, CBP",
+                "D colleague (QCEW denominator)"),
+    jobs = c(sum(cmp$A), sum(cmp$B), sum(cmp$C), sum(cmp$D)),
+    pct_of_all_jobs = round(100 * jobs / sum(cmp$all), 3),
+    counties_zero = c(sum(cmp$A == 0), sum(cmp$B == 0), sum(cmp$C == 0), sum(cmp$D == 0)),
+    rank_corr_with_A_pct = c(1, map_dbl(c("B", "C", "D"), \(v)
+      cor(cmp$A / cmp$all, cmp[[v]] / cmp$all, method = "spearman", use = "complete.obs"))) |> round(3))
+  write_csv(cmp, "compare_cbp_counties.csv")
+  steps
+}
 ```
