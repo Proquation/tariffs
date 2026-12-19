@@ -59,6 +59,13 @@ suppressPackageStartupMessages(library(tidyverse))
   x_new
 }
 
+# Scale x down within groups whose sum exceeds an upper bound (NA = no bound)
+.cap_to <- function(x, g, ub) {
+  s <- .gsum(x, g, length(ub))
+  f <- ifelse(!is.na(ub) & s > ub, ub / pmax(s, 1e-12), 1)
+  x * ifelse(is.na(g), 1, f[g])
+}
+
 #' Fill hidden QCEW cells.
 #'
 #' @param qcew        QCEW single file as read in step 5 (area_fips, own_code,
@@ -67,6 +74,9 @@ suppressPackageStartupMessages(library(tidyverse))
 #' @param is_county   function(area_fips) -> TRUE for real counties
 #' @param cbp_levels  NAICS digits at which CBP is used (4:6; 4 = 4-digit only)
 #' @param cbp_weight  1 = rescale seeds fully to CBP; between 0 and 1 = partly
+#' @param cbp_cap_margin  where QCEW hides a county's sector, 3- or 4-digit
+#'                    total, hidden cells under it can't exceed CBP's figure
+#'                    (scaled to QCEW) x this margin. Inf = no CBP caps
 #' @param cbp         optional CBP county x industry table (county_fips, naics,
 #'                    emp), from read_cbp_county(); NULL to skip
 #' @param size_basis  "industry" or "county" (see top of file)
@@ -82,7 +92,7 @@ suppressPackageStartupMessages(library(tidyverse))
 #'              diagnostics = list of checks)
 fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
                              size_basis = "industry", use_county_totals = TRUE,
-                             cbp_levels = 4:6, cbp_weight = 0.5,
+                             cbp_levels = 4:6, cbp_weight = 0.5, cbp_cap_margin = 2,
                              hide = NULL, hide_parent_levels = integer(0),
                              max_iter = 500, tol = 1e-6) {
 
@@ -148,18 +158,18 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
   # to QCEW) minus the published QCEW cells under it. Coarse to fine, so the
   # finest published CBP level has the last word.
   diag <- list()
+  if (!is.null(cbp) && "naics4" %in% names(cbp)) cbp <- rename(cbp, naics = naics4)
   if (!is.null(cbp) && nrow(cbp) > 0) {
-    if ("naics4" %in% names(cbp)) cbp <- rename(cbp, naics = naics4)
-    cbp <- cbp |> mutate(lv = nchar(naics)) |> filter(lv %in% cbp_levels)
+    cbp_s <- cbp |> mutate(lv = nchar(naics)) |> filter(lv %in% cbp_levels)
     used <- rep(FALSE, nrow(cells))
     k_used <- c(); agree <- list()
-    for (lv in sort(unique(cbp$lv))) {
+    for (lv in sort(unique(cbp_s$lv))) {
       # QCEW at this level: county total (NA = hidden); 6-digit = the cell itself
       qlv <- if (lv == 6) cells |> transmute(area_fips, naics = industry_code, q = if_else(hidden, NA_real_, emp_pub))
              else anc |> filter(level == lv) |> transmute(area_fips, naics = code, q = total)
       pub <- cells |> filter(!hidden) |> group_by(area_fips, naics = str_sub(industry_code, 1, lv)) |>
         summarise(pub = sum(emp_pub), .groups = "drop")
-      c_lv <- cbp |> filter(lv == !!lv) |> rename(area_fips = county_fips)
+      c_lv <- cbp_s |> filter(lv == !!lv) |> rename(area_fips = county_fips)
       # Calibrate CBP (March, noise-infused, Census frame) to QCEW (annual
       # average, BLS frame) on cells both publish: k = QCEW / CBP by state x
       # industry (>= 3 counties), else national industry, else all; in 0.5-2
@@ -235,6 +245,68 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
   groups$state <- list(g = gid, target = tgt)
   h$has_state <- !is.na(tgt[gid])
 
+  # ---- upper bounds (applied inside the fitting, and last)
+  # Hidden cells in a county can't add up to more than:
+  #  - the county's private jobs, minus published cells;
+  #  - the county's published QCEW sector total (manufacturing, mining,
+  #    agriculture), minus published cells and published 3-digit totals of
+  #    other industries in the sector;
+  #  - where QCEW hides those, CBP's sector, 3- or 4-digit total (scaled to
+  #    QCEW) x cbp_cap_margin, minus published cells. This stops a tiny county
+  #    with one hidden plant soaking up a big state leftover.
+  sector_of <- \(code) if_else(str_sub(code, 1, 2) %in% c("31", "32", "33"), "31-33", str_sub(code, 1, 2))
+  h$sector <- sector_of(h$industry_code)
+  pub_cells <- cells |> filter(!hidden) |> mutate(sector = sector_of(industry_code))
+  caps <- list()
+  add_cap <- function(nm, key_h, keys, ub) {
+    gid <- match(key_h, unique(key_h))
+    u <- ub[match(unique(key_h), keys)]
+    caps[[nm]] <<- list(g = gid, ub = u)
+  }
+  # private total
+  pc <- cells |> distinct(area_fips, priv_total) |>
+    left_join(pub_cells |> group_by(area_fips) |> summarise(pub = sum(emp_pub)), by = "area_fips") |>
+    mutate(ub = pmax(priv_total - replace_na(pub, 0), 0))
+  add_cap("private", h$area_fips, pc$area_fips, pc$ub)
+  # QCEW sector totals; 3-digit industries outside this file's set
+  q_sec <- priv |> filter(agglvl_code == "74", in_scope(area_fips)) |>
+    transmute(area_fips, sector = industry_code, q = if_else(suppressed, NA_real_, emp))
+  other3 <- priv |> filter(agglvl_code == "75", in_scope(area_fips), !suppressed,
+                           !str_sub(industry_code, 1, 3) %in% sec3) |>
+    mutate(sector = sector_of(industry_code)) |> group_by(area_fips, sector) |>
+    summarise(other = sum(emp), .groups = "drop")
+  pub_sec <- pub_cells |> group_by(area_fips, sector) |> summarise(pub = sum(emp_pub), .groups = "drop")
+  sec_t <- q_sec |> left_join(pub_sec, by = c("area_fips", "sector")) |>
+    left_join(other3, by = c("area_fips", "sector")) |>
+    mutate(ub = pmax(q - replace_na(pub, 0) - replace_na(other, 0), 0))
+  add_cap("qcew_sector", paste(h$area_fips, h$sector), paste(sec_t$area_fips, sec_t$sector), sec_t$ub)
+  # CBP sector / 3- / 4-digit, where QCEW hides that level
+  if (!is.null(cbp) && nrow(cbp) > 0 && is.finite(cbp_cap_margin)) {
+    cb <- cbp |> filter(nchar(naics) %in% 2:4, !str_starts(naics, "11")) |>
+      mutate(lv = nchar(naics), code = if_else(naics == "31", "31-33", naics)) |>
+      rename(area_fips = county_fips)
+    n_capped <- 0
+    for (lv in 2:4) {
+      qlv <- if (lv == 2) q_sec |> rename(code = sector) else
+        anc |> filter(level == lv) |> transmute(area_fips, code, q = total)
+      key_of <- \(code6) if (lv == 2) sector_of(code6) else str_sub(code6, 1, lv)
+      pubs <- pub_cells |> mutate(code = key_of(industry_code)) |> group_by(area_fips, code) |>
+        summarise(pub = sum(emp_pub), .groups = "drop")
+      if (lv == 2) pubs <- pubs |> left_join(other3 |> rename(code = sector), by = c("area_fips", "code")) |>
+        mutate(pub = pub + replace_na(other, 0)) |> select(-other)
+      c_lv <- cb |> filter(lv == !!lv)
+      both <- c_lv |> inner_join(qlv |> filter(!is.na(q)), by = c("area_fips", "code")) |> filter(emp > 0)
+      k_n <- both |> group_by(code) |> summarise(k_n = sum(q) / sum(emp), .groups = "drop")
+      k_all <- if (nrow(both)) sum(both$q) / sum(both$emp) else 1
+      ubt <- c_lv |> left_join(qlv, by = c("area_fips", "code")) |> filter(is.na(q)) |>
+        left_join(k_n, by = "code") |> left_join(pubs, by = c("area_fips", "code")) |>
+        mutate(k = pmin(pmax(coalesce(k_n, k_all), 0.5), 2),
+               ub = pmax(emp * k * cbp_cap_margin - replace_na(pub, 0), 0))
+      add_cap(paste0("cbp_", lv), paste(h$area_fips, key_of(h$industry_code)),
+              paste(ubt$area_fips, ubt$code), ubt$ub)
+    }
+  }
+
   # ---- iterative proportional fitting (county levels, then state; state last)
   err <- function(x) {
     e <- vapply(groups, function(gr) {
@@ -247,11 +319,18 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
   iter <- 0
   if (nrow(h) > 0) {
     for (iter in seq_len(max_iter)) {
+      x_prev <- x
       for (nm in names(groups)) x <- .scale_to(x, groups[[nm]]$g, groups[[nm]]$target, fallback)
-      if (max(err(x)) < tol) break
+      for (cp in caps) x <- .cap_to(x, cp$g, cp$ub)
+      if (max(err(x)) < tol || max(abs(x - x_prev)) < 1e-6) break
     }
   }
+  x_uncapped <- x
+  for (cp in caps) x <- .cap_to(x, cp$g, cp$ub)
   diag$ipf_iterations <- iter
+  diag$caps_binding <- vapply(caps, function(cp) {
+    s <- .gsum(x, cp$g, length(cp$ub)); sum(!is.na(cp$ub) & s >= cp$ub - 1e-6 & s > 0)
+  }, numeric(1))
   diag$ipf_relative_error <- if (nrow(h) > 0) round(err(x), 6) else NULL
 
   h$emp_fill <- x
@@ -270,15 +349,6 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
     left_join(h |> select(area_fips, industry_code, src2 = source), by = c("area_fips", "industry_code")) |>
     mutate(source = coalesce(src2, source)) |>
     select(-src2, -emp_fill)
-
-  # ---- backstop: hidden cells can't exceed unpublished private jobs in the county
-  cells <- cells |>
-    group_by(area_fips) |>
-    mutate(room  = priv_total - sum(emp[!hidden]),
-           alloc = sum(emp[hidden]),
-           emp   = if_else(hidden & !is.na(room) & alloc > room & alloc > 0,
-                           emp * pmax(room, 0) / alloc, emp)) |>
-    ungroup()
 
   # ---- exposed codes by county: 6-digit cells, or 4-/5-digit sums
   real <- cells |> filter(is_county(area_fips))
@@ -342,7 +412,10 @@ validate_fill <- function(qcew, exposed, is_county, cbp = NULL, n_test = 2000,
       list(use_county_totals = TRUE, size_basis = "industry", cbp = cbp, cbp_levels = 4, cbp_weight = 1),
     "+ county totals + CBP 4-6 digit, full weight" =
       list(use_county_totals = TRUE, size_basis = "industry", cbp = cbp, cbp_levels = 4:6, cbp_weight = 1),
-    "+ county totals + CBP 4-6 digit, half weight (default)" =
+    "+ county totals + CBP 4-6 digit, half weight, no CBP caps" =
+      list(use_county_totals = TRUE, size_basis = "industry", cbp = cbp, cbp_levels = 4:6, cbp_weight = 0.5,
+           cbp_cap_margin = Inf),
+    "+ county totals + CBP 4-6 digit, half weight, CBP caps (default)" =
       list(use_county_totals = TRUE, size_basis = "industry", cbp = cbp, cbp_levels = 4:6, cbp_weight = 0.5))
   if (is.null(cbp)) methods <- methods[1:3]
 
@@ -351,6 +424,7 @@ validate_fill <- function(qcew, exposed, is_county, cbp = NULL, n_test = 2000,
     r <- fill_hidden_jobs(qcew, exposed, is_county, cbp = m$cbp, size_basis = m$size_basis,
                           use_county_totals = m$use_county_totals,
                           cbp_levels = m$cbp_levels %||% 4:6, cbp_weight = m$cbp_weight %||% 0.5,
+                          cbp_cap_margin = m$cbp_cap_margin %||% 2,
                           hide = test, hide_parent_levels = hide_parent_levels)
     est <- r$cells |> filter(test) |> select(area_fips, industry_code, est = emp)
     d <- test |> left_join(est, by = c("area_fips", "industry_code")) |> mutate(est = replace_na(est, 0))
@@ -368,9 +442,9 @@ validate_fill <- function(qcew, exposed, is_county, cbp = NULL, n_test = 2000,
 #' https://www2.census.gov/programs-surveys/cbp/datasets/2023/cbp23co.zip),
 #' otherwise calls the Census API (needs CENSUS_API_KEY) one state at a time.
 #' The result is cached to `cache` so later runs don't download again.
-#' Returns county_fips, naics (4-6 digits), emp, estabs. CBP publishes a cell only if it has
+#' Returns county_fips, naics (2-6 digits; "31" = all manufacturing), emp, estabs. CBP publishes a cell only if it has
 #' 3+ establishments, so missing rows mean "not published", not zero.
-read_cbp_county <- function(year = 2023, dir = ".", cache = file.path(dir, sprintf("cbp%d_county_naics456.csv", year)),
+read_cbp_county <- function(year = 2023, dir = ".", cache = file.path(dir, sprintf("cbp%d_county_naics.csv", year)),
                             states = NULL, key = Sys.getenv("CENSUS_API_KEY")) {
   if (file.exists(cache)) {
     return(read_csv(cache, col_types = cols(county_fips = "c", naics = "c", emp = "d", estabs = "d")))
@@ -383,7 +457,7 @@ read_cbp_county <- function(year = 2023, dir = ".", cache = file.path(dir, sprin
     names(d) <- tolower(names(d))
     out <- d |>
       mutate(naics = str_remove_all(naics, "[-/]")) |>
-      filter(str_detect(naics, "^\\d{4,6}$")) |>
+      filter(str_detect(naics, "^\\d{2,6}$")) |>
       transmute(county_fips = paste0(str_pad(fipstate, 2, pad = "0"), str_pad(fipscty, 3, pad = "0")),
                 naics, emp = as.numeric(emp), estabs = as.numeric(est))
   } else {
@@ -404,7 +478,7 @@ read_cbp_county <- function(year = 2023, dir = ".", cache = file.path(dir, sprin
     if (is.null(var)) stop("CBP API call failed for ", year, " (checked NAICS2017 and NAICS2022).")
     out <- map(states, \(st) { Sys.sleep(0.2); fetch(st, var) }, .progress = TRUE) |> list_rbind() |>
       rename(code = all_of(var)) |>
-      filter(str_detect(code, "^\\d{4,6}$")) |>
+      filter(str_detect(code, "^\\d{2,6}$")) |>
       transmute(county_fips = paste0(state, county), naics = code,
                 emp = as.numeric(EMP), estabs = as.numeric(ESTAB))
   }

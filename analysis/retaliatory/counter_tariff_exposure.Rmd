@@ -45,7 +45,7 @@ size_basis <- "industry"
 use_county_totals <- TRUE
 # County Business Patterns as a backup where QCEW hides a county's 4- to 6-digit
 # total (Step 5). Needs cbp23co.zip in this folder, or CENSUS_API_KEY set
-# (downloaded once, then cached as cbp2023_county_naics456.csv).
+# (downloaded once, then cached as cbp2023_county_naics.csv).
 use_cbp  <- TRUE
 cbp_year <- 2023
 # Re-estimate a sample of published cells as if hidden and report the errors
@@ -268,7 +268,13 @@ published). Each hidden county × 6-digit cell is estimated in three steps:
    first guess only decide how each leftover is shared, never the leftover
    itself.
 
-A last cap keeps filled-in jobs within the county's unpublished private jobs.
+Upper limits apply throughout: hidden cells in a county can't add up to more
+than its unpublished private jobs, its published QCEW sector total (e.g. all
+manufacturing) minus published cells, or, where QCEW hides those, 2 × CBP's
+sector, 3- or 4-digit total (`cbp_cap_margin`). Without the CBP limit, a tiny
+county with one hidden plant could soak up a large state leftover (e.g. an
+estimated 519 auto jobs in Pickett County, TN, where CBP counts 71
+manufacturing jobs in total).
 Unlike CBP, QCEW counts every employer (CBP drops cells with fewer than 3
 establishments and leaves out crop and animal production), so QCEW stays the
 base and CBP only helps where QCEW is silent.
@@ -277,7 +283,7 @@ base and CBP only helps where QCEW is silent.
 cbp <- NULL
 if (allocate_suppressed && use_cbp) {
   cbp <- read_cbp_county(cbp_year)
-  cat("CBP", cbp_year, ":", nrow(cbp), "county x 4- to 6-digit cells\n")
+  cat("CBP", cbp_year, ":", nrow(cbp), "county x 2- to 6-digit cells\n")
 }
 
 if (allocate_suppressed) {
@@ -287,7 +293,8 @@ if (allocate_suppressed) {
   county_ind <- fill$exposed
   # Checks: IPF should end with relative errors near 0 (state is matched exactly)
   str(fill$diagnostics[c("hidden_cells", "ipf_iterations", "ipf_relative_error",
-                         "cbp_counties_matched", "cbp_cells_used", "cbp_calibration")])
+                         "cbp_counties_matched", "cbp_cells_used", "cbp_calibration",
+                         "caps_binding")])
   # CBP vs QCEW where both publish: the closer, the more CBP can help
   fill$diagnostics$cbp_agreement
   fill$diagnostics$exposed_jobs_by_source
@@ -302,6 +309,15 @@ if (allocate_suppressed) {
 # Industry codes QCEW doesn't publish at county level (fix by moving up a digit)
 setdiff(industry$us_code, county_ind$industry_code)
 county_ind |> count(source, wt = emp, name = "jobs")
+
+# Check: counties whose estimated exposed jobs are far above CBP's count of
+# ALL manufacturing jobs there (should be few, and small)
+if (!is.null(cbp)) {
+  county_ind |> group_by(area_fips) |>
+    summarise(jobs = sum(emp), estimated = sum(emp[suppressed]) / max(sum(emp), 1)) |>
+    left_join(cbp |> filter(naics == "31") |> select(area_fips = county_fips, cbp_mfg = emp), by = "area_fips") |>
+    filter(jobs > 2 * replace_na(cbp_mfg, 0) + 100) |> arrange(desc(jobs))
+}
 ```
 
 ### 5b. How good are the estimates? (optional)

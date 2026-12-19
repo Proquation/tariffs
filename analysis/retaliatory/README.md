@@ -40,7 +40,9 @@ tariffed product) and the **2024 presidential margin**.
   halfway towards CBP, scaled to QCEW levels); then fitted (iterative
   proportional fitting) to every published total that contains the cell: the
   county's 3-, 4- and 5-digit totals and the state's 6-digit total, each minus
-  its published cells. Capped at the county's unpublished private jobs.
+  its published cells. Capped throughout at the county's unpublished private
+  jobs, its published QCEW sector total, and (where QCEW hides it) 2 × CBP's
+  sector, 3- or 4-digit total.
   QCEW stays the base because it counts every employer; CBP leaves out cells
   with fewer than 3 establishments, crop and animal production, and
   government. Step 5b checks the method by hiding published cells and
@@ -67,7 +69,7 @@ tariffed product) and the **2024 presidential margin**.
 | Canadian imports from the U.S., 2024, HS10 | [CIMT](https://www150.statcan.gc.ca/n1/pub/71-607-x/2021004/imp-eng.htm) | Data extraction, HS10, Annual, Country = United States |
 | U.S. exports by Schedule B (HS10), 2024 | [Census international trade API](https://api.census.gov/data/timeseries/intltrade/exports/hs) | To Canada (`CTY_CODE=1220`) and to the world; needs a free key in `.Renviron` (`CENSUS_API_KEY`); cached to `us_exports_hs10_2024.csv` |
 | County employment, 2024 | [BLS QCEW](https://www.bls.gov/cew/downloadable-data-files.htm) | CSVs → Single Files → Annual Averages (~500 MB, not in repo) |
-| County Business Patterns, 2023 | [Census CBP datasets](https://www.census.gov/programs-surveys/cbp/data/datasets.html) | `cbp23co.zip` (county file); or downloaded from the CBP API with `CENSUS_API_KEY`. Cached to `cbp2023_county_naics456.csv`. Set `use_cbp <- FALSE` to skip |
+| County Business Patterns, 2023 | [Census CBP datasets](https://www.census.gov/programs-surveys/cbp/data/datasets.html) | `cbp23co.zip` (county file); or downloaded from the CBP API with `CENSUS_API_KEY`. Cached to `cbp2023_county_naics.csv`. Set `use_cbp <- FALSE` to skip |
 | County boundaries, 2024 | [Census cartographic boundary files](https://www2.census.gov/geo/tiger/GENZ2024/shp/) | `cb_2024_us_county_500k.zip`; names (`NAMELSAD`) used as labels |
 | 2024 presidential results by county | [tonmcg/US_County_Level_Election_Results_08-24](https://github.com/tonmcg/US_County_Level_Election_Results_08-24) | Downloaded by the script; DC wards summed; margin = (Republican − Democratic votes) ÷ all votes |
 

@@ -27,7 +27,8 @@ leading zeros (e.g. HS `0402…`, county `01001`).
   are moved halfway towards CBP (scaled to QCEW levels). The guesses are then adjusted to add
   up to every published total that contains them (the county's 3-, 4- and
   5-digit industry totals and the state's 6-digit total, minus published
-  cells), and capped at the county's unpublished private jobs.
+  cells), and capped at the county's unpublished private jobs, its
+  manufacturing (or other sector) total, and 2 × CBP's total where BLS hides it.
 - **Exposed industry**: an industry with any tariffed exports to Canada.
 - **Sectors**: tariffed products grouped by HS chapter (first 2 digits).
   Employees add up across sectors to the all-goods total; businesses do not.
