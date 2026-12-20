@@ -149,14 +149,15 @@ export const LAYERS = [
 		suffix: { percent: '_bus_pct', count: '_bus' },
 		breaks: { percent: [0.01, 0.015, 0.02, 0.03], count: [10, 25, 100, 500] },
 		sectorBreaks: { percent: [0.001, 0.0025, 0.005, 0.01], count: [2, 5, 10, 25] }
-	},
-	{
-		value: 'politics',
-		label: '2024 vote',
-		column: 'rep_margin',
-		// split at 0 (no neutral class): D+20+, D 0-20, R 0-20, R 20-50, R+50+
-		breaks: [-0.2, 0, 0.2, 0.5]
 	}
+	// ,
+	// {
+	// 	value: 'politics',
+	// 	label: '2024 vote',
+	// 	column: 'rep_margin',
+	// 	// split at 0 (no neutral class): D+20+, D 0-20, R 0-20, R 20-50, R+50+
+	// 	breaks: [-0.2, 0, 0.2, 0.5]
+	// }
 ];
 
 export const METRICS = [
