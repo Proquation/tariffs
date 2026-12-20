@@ -28,15 +28,34 @@
 
 suppressPackageStartupMessages(library(tidyverse))
 
-# Sum `x` within integer groups g (1..G, NA = not in any group)
+# Group sums are the inner loop of the fitting, so each group vector g
+# (integers 1..G, NA = no group) carries a precomputed sort order: sums are
+# then a cumsum, not rowsum() (which was ~80% of the run time).
+.prep <- function(g) {
+  ok <- which(!is.na(g))
+  o <- ok[order(g[ok])]
+  gs <- g[o]
+  ends <- if (length(gs)) c(which(diff(gs) != 0L), length(gs)) else integer(0)
+  attr(g, "prep") <- list(ok = ok, o = o, ends = ends, ids = gs[ends])
+  g
+}
+
+# Sum `x` within groups g (1..G)
 .gsum <- function(x, g, G) {
-  ok <- !is.na(g)
+  p <- attr(g, "prep"); if (is.null(p)) p <- attr(.prep(g), "prep")
   out <- numeric(G)
-  if (any(ok)) {
-    s <- rowsum(x[ok], g[ok], reorder = TRUE)
-    out[as.integer(rownames(s))] <- s[, 1]
+  if (length(p$o)) {
+    cs <- cumsum(x[p$o])
+    out[p$ids] <- diff(c(0, cs[p$ends]))
   }
   out
+}
+
+# Multiply x by a per-group factor f (cells outside any group unchanged)
+.apply_f <- function(x, g, f) {
+  ok <- attr(g, "prep")$ok
+  x[ok] <- x[ok] * f[g[ok]]
+  x
 }
 
 # One pass of proportional scaling: make x sum to target within each group.
@@ -48,11 +67,10 @@ suppressPackageStartupMessages(library(tidyverse))
   f <- rep(1, G)
   has <- !is.na(target) & s > 0
   f[has] <- target[has] / s[has]
-  x_new <- x * ifelse(is.na(g), 1, f[g])
-  # all-zero groups with a positive target: share it by the fallback weight
+  x_new <- .apply_f(x, g, f)
   zero <- which(!is.na(target) & s <= 0 & target > 0)
   if (length(zero)) {
-    in_zero <- !is.na(g) & g %in% zero
+    in_zero <- which(!is.na(g) & g %in% zero)
     fb <- .gsum(fallback, g, G)
     x_new[in_zero] <- target[g[in_zero]] * fallback[in_zero] / pmax(fb[g[in_zero]], 1e-9)
   }
@@ -62,8 +80,10 @@ suppressPackageStartupMessages(library(tidyverse))
 # Scale x down within groups whose sum exceeds an upper bound (NA = no bound)
 .cap_to <- function(x, g, ub) {
   s <- .gsum(x, g, length(ub))
-  f <- ifelse(!is.na(ub) & s > ub, ub / pmax(s, 1e-12), 1)
-  x * ifelse(is.na(g), 1, f[g])
+  f <- rep(1, length(ub))
+  over <- which(!is.na(ub) & s > ub)
+  f[over] <- ub[over] / pmax(s[over], 1e-12)
+  .apply_f(x, g, f)
 }
 
 #' Fill hidden QCEW cells.
@@ -86,7 +106,9 @@ suppressPackageStartupMessages(library(tidyverse))
 #'                    cells to treat as hidden (used by the validation test)
 #' @param hide_parent_levels  with `hide`: also treat these county ancestor
 #'                    levels of the hidden test cells as hidden (e.g. c(4, 5))
-#' @param max_iter, tol  IPF settings
+#' @param max_iter, tol, move_tol  IPF settings: stop after max_iter passes, when
+#'                    all totals are met within tol, or when total movement
+#'                    in a pass is below move_tol of the total
 #' @return list(cells = county x 6-digit cells with filled emp and source,
 #'              exposed = county x exposed code table for step 6,
 #'              diagnostics = list of checks)
@@ -94,7 +116,7 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
                              size_basis = "industry", use_county_totals = TRUE,
                              cbp_levels = 4:6, cbp_weight = 0.5, cbp_cap_margin = 2,
                              hide = NULL, hide_parent_levels = integer(0),
-                             max_iter = 500, tol = 1e-6) {
+                             max_iter = 500, tol = 1e-6, move_tol = 1e-6) {
 
   sec3 <- unique(str_sub(exposed, 1, 3))
   priv <- qcew |> filter(own_code == "5")
@@ -229,7 +251,7 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
     key_t <- paste(tg$area_fips, tg$code)
     gid <- match(key_h, unique(key_h))
     tgt <- tg$target[match(unique(key_h), key_t)]
-    groups[[paste0("county_", lv)]] <- list(g = gid, target = tgt)
+    groups[[paste0("county_", lv)]] <- list(g = .prep(gid), target = tgt)
     # remember which hidden cells have a published county total at this level
     h[[paste0("has", lv)]] <- !is.na(tgt[gid])
   }
@@ -242,7 +264,7 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
   key_h <- paste(h$state, h$industry_code)
   gid <- match(key_h, unique(key_h))
   tgt <- st_t$target[match(unique(key_h), paste(st_t$state, st_t$industry_code))]
-  groups$state <- list(g = gid, target = tgt)
+  groups$state <- list(g = .prep(gid), target = tgt)
   h$has_state <- !is.na(tgt[gid])
 
   # ---- upper bounds (applied inside the fitting, and last)
@@ -261,7 +283,7 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
   add_cap <- function(nm, key_h, keys, ub) {
     gid <- match(key_h, unique(key_h))
     u <- ub[match(unique(key_h), keys)]
-    caps[[nm]] <<- list(g = gid, ub = u)
+    caps[[nm]] <<- list(g = .prep(gid), ub = u)
   }
   # private total
   pc <- cells |> distinct(area_fips, priv_total) |>
@@ -322,7 +344,10 @@ fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
       x_prev <- x
       for (nm in names(groups)) x <- .scale_to(x, groups[[nm]]$g, groups[[nm]]$target, fallback)
       for (cp in caps) x <- .cap_to(x, cp$g, cp$ub)
-      if (max(err(x)) < tol || max(abs(x - x_prev)) < 1e-6) break
+      # stop when the totals are met, or when nothing moves any more (caps can
+      # make the totals impossible to meet exactly)
+      if (sum(abs(x - x_prev)) < move_tol * sum(x)) break
+      if (iter %% 10 == 0 && max(err(x)) < tol) break
     }
   }
   x_uncapped <- x
