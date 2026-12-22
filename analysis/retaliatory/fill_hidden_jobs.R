@@ -92,7 +92,7 @@ suppressPackageStartupMessages(library(tidyverse))
 #'                    industry_code, agglvl_code, emp, estabs, suppressed)
 #' @param exposed     exposed industry codes (4-6 digits)
 #' @param is_county   function(area_fips) -> TRUE for real counties
-#' @param cbp_levels  NAICS digits at which CBP is used (4:6; 4 = 4-digit only)
+#' @param cbp_levels  NAICS digits at which CBP shapes the guesses (3:6; 4 = 4-digit only)
 #' @param cbp_weight  1 = rescale seeds fully to CBP; between 0 and 1 = partly
 #' @param cbp_cap_margin  where QCEW hides a county's sector, 3- or 4-digit
 #'                    total, hidden cells under it can't exceed CBP's figure
@@ -116,7 +116,7 @@ suppressPackageStartupMessages(library(tidyverse))
 #'              diagnostics = list of checks)
 fill_hidden_jobs <- function(qcew, exposed, is_county, cbp = NULL,
                              size_basis = "industry", use_county_totals = TRUE,
-                             cbp_levels = 4:6, cbp_weight = 0.5, cbp_cap_margin = 2,
+                             cbp_levels = 3:6, cbp_weight = 0.5, cbp_cap_margin = 2,
                              hide = NULL, hide_parent_levels = integer(0),
                              cell_level = 6,
                              max_iter = 500, tol = 1e-6, move_tol = 1e-6) {
@@ -462,7 +462,7 @@ validate_fill <- function(qcew, exposed, is_county, cbp = NULL, n_test = 2000,
     m <- methods[[nm]]
     r <- fill_hidden_jobs(qcew, exposed, is_county, cbp = m$cbp, size_basis = m$size_basis,
                           use_county_totals = m$use_county_totals,
-                          cbp_levels = m$cbp_levels %||% 4:6, cbp_weight = m$cbp_weight %||% 0.5,
+                          cbp_levels = m$cbp_levels %||% 3:6, cbp_weight = m$cbp_weight %||% 0.5,
                           cbp_cap_margin = m$cbp_cap_margin %||% 2,
                           hide = test, hide_parent_levels = hide_parent_levels,
                           cell_level = cell_level)

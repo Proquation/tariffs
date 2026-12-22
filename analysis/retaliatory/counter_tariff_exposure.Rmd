@@ -258,7 +258,7 @@ published). Each hidden county × 6-digit cell is estimated in three steps:
 1. **First guess**: its establishments × the industry's average establishment
    size in the state (`size_basis = "industry"`), or × the county's average
    size for all industries (`"county"`).
-2. **CBP backup** (`use_cbp`): where QCEW hides a county's 4-, 5- or
+2. **CBP backup** (`use_cbp`): where QCEW hides a county's 3-, 4-, 5- or
    6-digit figure but County Business Patterns publishes it, the first
    guesses under it are moved halfway (geometrically, `cbp_weight = 0.5`)
    towards CBP's figure (scaled to QCEW levels by the QCEW/CBP ratio for that
@@ -492,7 +492,10 @@ election <- read_csv(f_election, col_types = cols(county_fips = "c")) |>
             rep_margin = round((votes_gop - votes_dem) / total_votes, 4))   # Republican minus Democratic share
 
 # Results of every scenario run so far, one column set per scenario
-runs <- list.files(pattern = "^county_exposure_.+\\.csv$")
+# Only this scenario and its sectors (other county_exposure_*.csv files, e.g.
+# ranges or tests, would otherwise become extra "scenarios" and duplicate rows)
+runs <- list.files(pattern = paste0("^county_exposure_", scenario,
+                                    "(_(autos|steel|alum|mach|wood|other))?\\.csv$"))
 runs   # check these are the scenarios you want on the map
 
 results <- map(runs, \(f) {
@@ -577,6 +580,8 @@ lookup <- counties |>
   left_join(election, by = "area_fips") |>
   left_join(all_emp,  by = "area_fips") |>
   left_join(wide,     by = "area_fips")
+
+stopifnot(!anyDuplicated(lookup$area_fips))   # one row per county
 
 # Same layout as the Canada lookup files: ids, names, points, then one array per column
 value_cols <- setdiff(names(lookup), c("area_fips", "name", "lon", "lat"))
@@ -885,7 +890,7 @@ v4b <- exposure_from(from6, industry4)
 cmp4 <- v6 |> select(area_fips, all_emp_2024, jobs6 = emp_w, pct6 = pct, est6 = share_estimated, bus6 = bus) |>
   left_join(v4 |> select(area_fips, jobs4 = emp_w, pct4 = pct, est4 = share_estimated, bus4 = bus), by = "area_fips") |>
   left_join(v4b |> select(area_fips, jobs4b = emp_w, pct4b = pct, est4b = share_estimated), by = "area_fips") |>
-  left_join(select(lookup, area_fips, name), by = "area_fips") |>
+  left_join(distinct(lookup, area_fips, name), by = "area_fips") |>
   relocate(name, .after = area_fips)
 write_csv(cmp4, "naics4_county_comparison.csv")
 
@@ -963,4 +968,54 @@ if (run_validation) {
   write_csv(validation4, "naics4_fill_validation.csv")
   validation4
 }
+```
+
+### Map data for the 6-digit vs 4-digit comparison page
+
+`web/counties_naics.json`, for `/mt/retaliatory/naics` (copy it to
+`static/data/retaliatory/`). Same layout as `counties.json`. Columns
+`<detail>_<list>_<estimates>_<pct|jobs>`:
+
+- `detail`: `n6` (6-digit industries, as on the main map) or `n4` (4-digit groups, direct)
+- `list`: `sep26` or `sep26_<sector>`
+- `estimates`: `est` (hidden QCEW cells estimated, as on the main map) or
+  `pub` (published QCEW jobs only: hidden cells count as 0)
+
+```{r naics_json, eval = run_naics4}
+lists_all <- c(scenario, paste0(scenario, "_", sort(unique(industry_sector$sector))))
+per_list <- function(code) {
+  if (code == scenario) {
+    w6 <- industry; w4 <- industry4
+  } else {
+    s <- str_remove(code, paste0(scenario, "_"))
+    w6 <- filter(industry_sector, sector == s); w4 <- filter(industry4_sector, sector == s)
+  }
+  six  <- exposure_for(w6) |> transmute(area_fips, jobs = emp_w, est = share_imputed, all_emp_2024)
+  four <- exposure_from(fill4$exposed, w4) |> transmute(area_fips, jobs = emp_w, est = share_estimated, all_emp_2024)
+  bind_rows(six |> mutate(detail = "n6"), four |> mutate(detail = "n4")) |>
+    mutate(list = code)
+}
+naics_long <- map(lists_all, per_list) |> list_rbind() |>
+  mutate(pub = jobs * (1 - est)) |>
+  transmute(area_fips, key = paste(detail, list, sep = "_"),
+            est_pct = if_else(all_emp_2024 > 0, round(jobs / all_emp_2024, 5), NA),
+            est_jobs = round(jobs),
+            pub_pct = if_else(all_emp_2024 > 0, round(pub / all_emp_2024, 5), NA),
+            pub_jobs = round(pub)) |>
+  pivot_longer(c(est_pct, est_jobs, pub_pct, pub_jobs), names_to = "what") |>
+  mutate(col = paste(key, what, sep = "_")) |>
+  select(area_fips, col, value) |>
+  pivot_wider(names_from = col, values_from = value)
+
+lk <- distinct(lookup, area_fips, .keep_all = TRUE) |> select(area_fips, name, lon, lat) |>
+  left_join(naics_long, by = "area_fips")
+cols_n <- setdiff(names(lk), c("area_fips", "name", "lon", "lat"))
+writeLines(jsonlite::toJSON(list(ids = lk$area_fips, names = lk$name, lon = lk$lon, lat = lk$lat,
+                                 cols = map(set_names(cols_n), \(c) lk[[c]])),
+                            na = "null", digits = NA),
+           "web/counties_naics.json", useBytes = TRUE)
+file.size("web/counties_naics.json") / 1e6   # MB
+# Check: the 6-digit "est" columns match the main map
+stopifnot(isTRUE(all.equal(sum(lk[[paste0("n6_", scenario, "_est_jobs")]], na.rm = TRUE),
+                           sum(round(county$emp_w)), tolerance = 1e-3)))
 ```

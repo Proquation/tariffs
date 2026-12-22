@@ -139,7 +139,9 @@
 		</ul>
 		<p>
 			<!-- Use <b>Side by side</b> to compare two views, e.g. a sector against all goods, or exposure against the 2024 vote. -->
-			See also the <a href="{root}/retaliatory/rankings">rankings of U.S. metropolitan areas</a>.
+			See also the <a href="{root}/retaliatory/rankings">rankings of U.S. metropolitan areas</a>, and a
+			<a href="{root}/retaliatory/naics">comparison of 6-digit and 4-digit industry detail</a>, with and without estimates
+			for hidden data.
 		</p>
 		<p>
 			Sectors group the tariffed products by HS chapter, and all six share one colour scale. Employees add up across
