@@ -101,8 +101,8 @@
 	{/snippet}
 
 	{#snippet controls()}
-		<p class="control-label">Compare two views:</p>
-		<ToggleGroup label="Compare" options={COMPARE} bind:value={sel.compare} />
+		<!-- <p class="control-label">Compare two views:</p> -->
+		<!-- <ToggleGroup label="Compare" options={COMPARE} bind:value={sel.compare} /> -->
 
 		{#if comparing}
 			<h3 class="side-heading"><span class="side-tag">A</span> <span class="wide">Left</span><span class="narrow">Top</span> map</h3>
@@ -138,7 +138,7 @@
 			<li><b>2024 vote</b>: presidential election margin, for comparison.</li>
 		</ul>
 		<p>
-			Use <b>Side by side</b> to compare two views, e.g. a sector against all goods, or exposure against the 2024 vote.
+			<!-- Use <b>Side by side</b> to compare two views, e.g. a sector against all goods, or exposure against the 2024 vote. -->
 			See also the <a href="{root}/retaliatory/rankings">rankings of U.S. metropolitan areas</a>.
 		</p>
 		<p>
@@ -148,7 +148,7 @@
 		</p>
 		<p>
 			Note: the U.S. Bureau of Labor Statistics suppresses employment for many small county industries. These are
-			estimated from state totals and broader industry codes, so values for small counties are approximate. Connecticut is shown by its nine
+			estimated from state totals and broader industry codes through the <a href="https://www.census.gov/programs-surveys/cbp/data.html">County Business Patterns</a> data, so values for small counties are approximate. Connecticut is shown by its nine
 			planning regions, which replaced its counties in federal statistics in 2022. Alaska has no county-level
 			election results. 
 			Canada's counter-tariff on auto vehicles applies only to non-CUSMA-compliant vehicles and content, so exposure in

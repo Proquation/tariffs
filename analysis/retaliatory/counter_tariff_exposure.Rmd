@@ -51,6 +51,10 @@ cbp_year <- 2023
 # Re-estimate a sample of published cells as if hidden and report the errors
 # (Step 5b). Takes a few minutes; turn off once checked.
 run_validation <- TRUE
+# Step 12 (optional): the same analysis with 4-digit NAICS industries, and a
+# comparison with the 6-digit results. Writes naics4_*.csv/.png only; the map
+# files are not affected.
+run_naics4 <- TRUE
 
 # Employees by home county (step 8a): LODES commuting flows. The files are
 # downloaded once into this folder (~2 GB in total) and summed to counties.
@@ -325,13 +329,17 @@ if (!is.null(cbp)) {
 Hides a random sample of small published cells (1-4 establishments) and their
 county 4- and 5-digit totals, re-estimates them with each method, and compares
 with the true published values. Lower error = better. If the CBP rows aren't
-better than "+ county 3-5 digit totals", set `use_cbp <- FALSE`.
+better than "+ county 3-5 digit totals", set `use_cbp <- FALSE`. The last two
+rows test CBP as the main source (its own 6-digit figure, or 0 where it
+doesn't publish the cell).
 
 ```{r validation}
 if (allocate_suppressed && run_validation) {
   validation <- validate_fill(qcew, industry$us_code, is_county, cbp = cbp,
                               n_test = 3000, max_estabs = 4)
   write_csv(validation, "fill_validation.csv")
+  # Share of test cells CBP publishes at 6 digits (the rest it drops)
+  attr(validation, "cbp_published_share")
   validation
 }
 ```
@@ -796,5 +804,163 @@ if (file.exists(f_other) && exists("fill") && !is.null(cbp)) {
       cor(cmp$A / cmp$all, cmp[[v]] / cmp$all, method = "spearman", use = "complete.obs"))) |> round(3))
   write_csv(cmp, "compare_cbp_counties.csv")
   steps
+}
+```
+
+## 12. What would 4-digit industries look like? (optional)
+
+The same analysis with 4-digit NAICS industry groups instead of 6-digit
+industries, compared with the 6-digit results above. Two versions:
+
+- **4-digit, direct**: QCEW county × 4-digit cells, hidden ones estimated with
+  the same method one level up (`cell_level = 4`: establishments × state size,
+  CBP, fitted to county 3-digit and state 4-digit totals, capped), times
+  4-digit weights.
+- **4-digit, from 6-digit estimates**: the 6-digit cells from step 5 added up
+  to 4 digits (exact where QCEW publishes the 4-digit total), times 4-digit
+  weights. Same jobs as the map, so the difference from the map is the weights
+  only.
+
+4-digit weight = tariffed exports to Canada ÷ world exports of all products
+of every 6-digit industry in the group (tariffed or not), the same formula as
+step 4 one level up. Nothing here changes the map files.
+
+```{r naics4, eval = run_naics4}
+stopifnot(exists("fill"), exists("lookup"))
+
+# ---- 4-digit weights, all goods and by sector
+world4 <- trade |> group_by(naics4 = str_sub(us_code, 1, 4)) |>
+  summarise(world = sum(world), canada = sum(canada), value_tariffed = sum(canada_tariffed), .groups = "drop")
+industry4 <- world4 |> filter(value_tariffed > 0) |>
+  transmute(us_code = naics4, world, canada, value_tariffed, share_tariffed = value_tariffed / world)
+industry4_sector <- trade |> filter(canada_tariffed > 0) |>
+  group_by(us_code = str_sub(us_code, 1, 4), sector) |>
+  summarise(value_tariffed = sum(canada_tariffed), .groups = "drop") |>
+  left_join(select(industry4, us_code, world), by = "us_code") |>
+  mutate(share_tariffed = value_tariffed / world)
+nrow(industry4)   # exposed 4-digit groups
+
+# How much the 4-digit weight averages away: 6-digit weights inside each group
+weights_compare <- industry |>
+  mutate(naics4 = str_sub(us_code, 1, 4)) |>
+  group_by(naics4) |>
+  summarise(n_6digit_exposed = n(), w6_min = min(share_tariffed), w6_max = max(share_tariffed), .groups = "drop") |>
+  left_join(world4 |> transmute(naics4, w4 = value_tariffed / world,
+                                world_exports_usd = world, tariffed_exports_usd = value_tariffed), by = "naics4") |>
+  arrange(desc(tariffed_exports_usd))
+write_csv(weights_compare, "naics4_weights.csv")
+
+# ---- jobs, version 1: 4-digit cells estimated directly
+fill4 <- fill_hidden_jobs(qcew, industry4$us_code, is_county, cbp = cbp, size_basis = size_basis,
+                          use_county_totals = use_county_totals, cell_level = 4)
+str(fill4$diagnostics[c("hidden_cells", "ipf_iterations", "ipf_relative_error", "caps_binding")])
+
+# ---- jobs, version 2: the 6-digit estimates added up (published 4-digit totals where QCEW has them)
+pub4 <- qcew |> filter(own_code == "5", agglvl_code == "76", is_county(area_fips), !suppressed) |>
+  select(area_fips, industry_code, emp_pub4 = emp)
+from6 <- fill$cells |> filter(is_county(area_fips)) |>
+  group_by(area_fips, industry_code = str_sub(industry_code, 1, 4)) |>
+  summarise(emp = sum(emp), estabs = sum(estabs), any_hidden = any(hidden), .groups = "drop") |>
+  filter(industry_code %in% industry4$us_code) |>
+  left_join(pub4, by = c("area_fips", "industry_code")) |>
+  transmute(area_fips, industry_code, estabs, emp = coalesce(emp_pub4, emp),
+            suppressed = is.na(emp_pub4) & any_hidden)
+
+# ---- county results (same measures as step 6)
+exposure_from <- function(ci, weights) {
+  ci |> inner_join(select(weights, us_code, share_tariffed), by = c("industry_code" = "us_code")) |>
+    group_by(area_fips) |>
+    summarise(emp_w = sum(emp * share_tariffed), emp_w_est = sum((emp * share_tariffed)[suppressed]),
+              bus = sum(estabs), .groups = "drop") |>
+    right_join(county_total, by = "area_fips") |>
+    mutate(across(c(emp_w, emp_w_est, bus), \(x) replace_na(x, 0)),
+           emp_w = pmin(emp_w, all_emp_2024),
+           pct = if_else(all_emp_2024 > 0, emp_w / all_emp_2024, NA),
+           share_estimated = if_else(emp_w > 0, pmin(emp_w_est / emp_w, 1), 0))
+}
+v6 <- county |> transmute(area_fips, emp_w, pct = emp_w_pct, share_estimated = share_imputed, bus, all_emp_2024)
+v4 <- exposure_from(fill4$exposed, industry4)
+v4b <- exposure_from(from6, industry4)
+
+cmp4 <- v6 |> select(area_fips, all_emp_2024, jobs6 = emp_w, pct6 = pct, est6 = share_estimated, bus6 = bus) |>
+  left_join(v4 |> select(area_fips, jobs4 = emp_w, pct4 = pct, est4 = share_estimated, bus4 = bus), by = "area_fips") |>
+  left_join(v4b |> select(area_fips, jobs4b = emp_w, pct4b = pct, est4b = share_estimated), by = "area_fips") |>
+  left_join(select(lookup, area_fips, name), by = "area_fips") |>
+  relocate(name, .after = area_fips)
+write_csv(cmp4, "naics4_county_comparison.csv")
+
+# ---- summary
+summ <- function(label, jobs, pct, est) tibble(
+  version = label,
+  exposed_jobs = round(sum(jobs, na.rm = TRUE)),
+  pct_of_all_jobs = round(100 * sum(jobs, na.rm = TRUE) / sum(cmp4$all_emp_2024), 3),
+  counties_exposed = sum(jobs > 0, na.rm = TRUE),
+  median_county_pct = round(100 * median(pct, na.rm = TRUE), 3),
+  share_of_jobs_estimated = if (is.null(est)) NA else round(sum(jobs * est, na.rm = TRUE) / sum(jobs, na.rm = TRUE), 3),
+  counties_fully_estimated = if (is.null(est)) NA else sum(jobs > 0 & est >= 0.999, na.rm = TRUE),
+  rank_corr_with_6digit = round(cor(pct, cmp4$pct6, method = "spearman", use = "complete.obs"), 3),
+  top50_overlap_with_6digit = length(intersect(cmp4$area_fips[order(-pct)][1:50], cmp4$area_fips[order(-cmp4$pct6)][1:50])))
+naics4_summary <- bind_rows(summ("6-digit (map)", cmp4$jobs6, cmp4$pct6, cmp4$est6),
+                            summ("4-digit, direct", cmp4$jobs4, cmp4$pct4, cmp4$est4),
+                            summ("4-digit, from 6-digit estimates", cmp4$jobs4b, cmp4$pct4b, cmp4$est4b))
+write_csv(naics4_summary, "naics4_summary.csv")
+naics4_summary
+
+# How much of the change is the weights and how much the jobs
+cmp4 |> summarise(
+  counties_pct_doubled_or_halved = sum(pct4 > 2 * pct6 | pct4 < 0.5 * pct6, na.rm = TRUE),
+  median_ratio_4_to_6 = round(median(pct4 / pct6, na.rm = TRUE), 2),
+  rank_corr_direct_vs_from6 = round(cor(pct4, pct4b, method = "spearman", use = "complete.obs"), 3))
+
+# Sectors (national exposed jobs)
+sectors4 <- map(unique(industry_sector$sector), \(s) tibble(
+  sector = s,
+  jobs6 = round(sum(exposure_for(filter(industry_sector, sector == s))$emp_w)),
+  jobs4 = round(sum(exposure_from(fill4$exposed, filter(industry4_sector, sector == s))$emp_w)))) |>
+  list_rbind() |> mutate(ratio = round(jobs4 / jobs6, 2))
+write_csv(sectors4, "naics4_sectors.csv")
+sectors4
+
+# Metros (summed counties, as on the rankings page)
+if (exists("msa")) {
+  metro4 <- cmp4 |> inner_join(msa |> select(cbsa, metro = name, area_fips), by = "area_fips") |>
+    group_by(cbsa, metro) |>
+    summarise(across(c(all_emp_2024, jobs6, jobs4), \(x) sum(x, na.rm = TRUE)), .groups = "drop") |>
+    mutate(pct6 = jobs6 / all_emp_2024, pct4 = jobs4 / all_emp_2024,
+           rank6 = rank(-pct6, ties.method = "min"), rank4 = rank(-pct4, ties.method = "min"))
+  write_csv(metro4, "naics4_metro_comparison.csv")
+  print(c(metro_rank_corr = round(cor(metro4$pct6, metro4$pct4, method = "spearman"), 3),
+          top20_overlap = length(intersect(metro4$cbsa[metro4$rank6 <= 20], metro4$cbsa[metro4$rank4 <= 20]))))
+  metro4 |> arrange(rank6) |> head(20)
+}
+
+# Biggest movers among counties with at least 1,000 jobs
+cmp4 |> filter(all_emp_2024 >= 1000) |>
+  mutate(change_pp = round(100 * (pct4 - pct6), 2)) |>
+  arrange(desc(abs(change_pp))) |>
+  select(name, pct6, pct4, change_pp, est6, est4) |> head(20)
+
+# Charts
+p1 <- ggplot(filter(cmp4, pct6 > 0, pct4 > 0), aes(100 * pct6, 100 * pct4)) +
+  geom_abline(linetype = "dashed", colour = "grey50") +
+  geom_point(alpha = 0.25, size = 0.8, colour = "#257de0") +
+  scale_x_log10() + scale_y_log10() +
+  labs(x = "Exposed jobs, % of county jobs (6-digit, map)", y = "4-digit, direct",
+       title = "County exposure: 4-digit vs 6-digit industries", subtitle = "Dashed line = equal") +
+  theme_minimal(base_size = 11)
+ggsave("naics4_vs_naics6_counties.png", p1, width = 6.5, height = 5.5, dpi = 150)
+
+# Hidden cells and estimation accuracy at 4 digits (same test as step 5b)
+qcew |> filter(own_code == "5", is_county(area_fips),
+               agglvl_code %in% c("76", "78"),
+               str_sub(industry_code, 1, 3) %in% unique(str_sub(industry$us_code, 1, 3))) |>
+  group_by(level = if_else(agglvl_code == "76", "4-digit", "6-digit")) |>
+  summarise(cells = n(), hidden_cells_pct = round(100 * mean(suppressed), 1),
+            businesses_in_hidden_cells_pct = round(100 * sum(estabs[suppressed]) / sum(estabs), 1))
+if (run_validation) {
+  validation4 <- validate_fill(qcew, industry4$us_code, is_county, cbp = cbp, n_test = 3000,
+                               max_estabs = 4, hide_parent_levels = 3, cell_level = 4)
+  write_csv(validation4, "naics4_fill_validation.csv")
+  validation4
 }
 ```
