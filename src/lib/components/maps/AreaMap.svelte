@@ -2,7 +2,7 @@
 	AreaMap: the shared engine behind the tariff maps.
 
 	The parent owns all UI state and passes it down as one `view` object:
-	    { geo, mode: 'fill' | 'circle', column, breaks, colours, sizes }
+	    { geo, mode: 'fill' | 'circle', column, breaks, colours, sizes, zeroColour? }
 	Everything the map shows is derived from `view` in a single render(), which
 	re-runs whenever `view` or the loaded data changes. There are no other code
 	paths that touch layers, so the UI and the map can't drift apart.
@@ -162,7 +162,7 @@
 	}
 
 	function render() {
-		const { geo, mode, column, breaks, colours, sizes } = view;
+		const { geo, mode, column, breaks, colours, sizes, zeroColour = null } = view;
 		if (!mapReady) return;
 
 		const data = datasets[geo];
@@ -184,7 +184,7 @@
 		const L = ids(geo);
 		if (mode === 'fill') {
 			applyFillColumn(geo, data, column);
-			map.setPaintProperty(L.fill, 'fill-color', fillColour(stateValue(column), breaks, colours));
+			map.setPaintProperty(L.fill, 'fill-color', fillColour(stateValue(column), breaks, colours, zeroColour));
 		} else {
 			showCircleColumn(geo, data, column);
 			const colour = circleColour(propValue(), breaks, colours);

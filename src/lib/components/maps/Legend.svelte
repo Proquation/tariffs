@@ -7,7 +7,7 @@
 	 */
 	import { NO_DATA_COLOUR } from '$lib/maps/styleExpressions.js';
 
-	let { mode, breaks, colours, sizes = [], formatBreak = (b) => String(b), noDataLabel = 'no data' } = $props();
+	let { mode, breaks, colours, sizes = [], formatBreak = (b) => String(b), noDataLabel = 'no data', zeroColour = null, zeroLabel = '0' } = $props();
 
 	const BOX = 56;
 	const GAP = 1;
@@ -34,15 +34,20 @@
 </script>
 
 {#if mode === 'fill'}
-	<svg width={5 * (BOX + GAP) + 80} height="40" role="img" aria-label="Map legend">
+	{@const extra = zeroColour ? BOX + 16 : 0}
+	<svg width={5 * (BOX + GAP) + 80 + extra} height="40" role="img" aria-label="Map legend">
 		{#each colours as colour, i}
 			<rect x={i * (BOX + GAP)} y="0" width={BOX} height="18" fill={colour} />
 		{/each}
 		{#each breaks as b, i}
 			<text x={(i + 1) * (BOX + GAP) - GAP / 2} y="34" text-anchor="middle">{formatBreak(b)}</text>
 		{/each}
-		<rect x={5 * (BOX + GAP) + 16} y="0" width={BOX} height="18" fill={NO_DATA_COLOUR} />
-		<text x={5 * (BOX + GAP) + 16 + BOX / 2} y="34" text-anchor="middle">{noDataLabel}</text>
+		{#if zeroColour}
+			<rect x={5 * (BOX + GAP) + 16} y="0.5" width={BOX - 1} height="17" fill={zeroColour} stroke={NO_DATA_COLOUR} />
+			<text x={5 * (BOX + GAP) + 16 + BOX / 2} y="34" text-anchor="middle">{zeroLabel}</text>
+		{/if}
+		<rect x={5 * (BOX + GAP) + 16 + extra} y="0" width={BOX} height="18" fill={NO_DATA_COLOUR} />
+		<text x={5 * (BOX + GAP) + 16 + extra + BOX / 2} y="34" text-anchor="middle">{noDataLabel}</text>
 	</svg>
 {:else}
 	<svg width="300" height={circleHeight} role="img" aria-label="Map legend">

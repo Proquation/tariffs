@@ -18,9 +18,11 @@ const isNumber = (expr) => ['==', ['typeof', expr], 'number'];
  * Choropleth fill: grey when there is no value, otherwise a 5-class step.
  * Mirrors classIndex() below, which the legend and tooltip use.
  */
-export function fillColour(valueExpr, breaks, colours) {
+export function fillColour(valueExpr, breaks, colours, zeroColour = null) {
 	return [
 		'case',
+		// optional: exact zeros get their own colour (legend swatch "0")
+		...(zeroColour ? [['all', isNumber(valueExpr), ['==', valueExpr, 0]], zeroColour] : []),
 		isNumber(valueExpr),
 		['step', valueExpr, colours[0], breaks[0], colours[1], breaks[1], colours[2], breaks[2], colours[3], breaks[3], colours[4]],
 		NO_DATA_COLOUR

@@ -74,14 +74,14 @@
 			<section class="legend">
 				{#if compare}<p class="map-tag"><span class="tag">A</span> {label}</p>{/if}
 				<p class="description">{description}</p>
-				<Legend mode={view.mode} breaks={view.breaks} colours={view.colours} sizes={view.sizes} {formatBreak} noDataLabel={view.noDataLabel} />
+				<Legend mode={view.mode} breaks={view.breaks} colours={view.colours} sizes={view.sizes} {formatBreak} noDataLabel={view.noDataLabel} zeroColour={view.zeroColour} zeroLabel={view.zeroLabel} />
 			</section>
 
 			{#if compare}
 				<section class="legend">
 					<p class="map-tag"><span class="tag">B</span> {compare.label}</p>
 					<p class="description">{compare.description}</p>
-					<Legend mode={compare.view.mode} breaks={compare.view.breaks} colours={compare.view.colours} sizes={compare.view.sizes} formatBreak={compare.formatBreak} noDataLabel={compare.view.noDataLabel} />
+					<Legend mode={compare.view.mode} breaks={compare.view.breaks} colours={compare.view.colours} sizes={compare.view.sizes} formatBreak={compare.formatBreak} noDataLabel={compare.view.noDataLabel} zeroColour={compare.view.zeroColour} zeroLabel={compare.view.zeroLabel} />
 				</section>
 
 				<p class="hovered" aria-live="polite">

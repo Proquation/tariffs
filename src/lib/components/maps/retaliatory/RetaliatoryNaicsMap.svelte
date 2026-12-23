@@ -124,7 +124,8 @@
 				<b>Hidden jobs.</b> The U.S. Bureau of Labor Statistics withholds employment for many small county
 				industries. <b>With estimates</b> fills them in (from establishment counts, state and county totals and County
 				Business Patterns), as on the main map. <b>Published only</b> counts them as zero: the lowest possible value,
-				not a better one. Grey counties have no exposed jobs on that map (or none published).
+				not a better one. White counties (0%) have no business in any exposed industry. Grey (no data) counties have exposed
+			businesses whose jobs aren't published: on "Published only" maps, that grey is what the estimates fill in.
 			</li>
 		</ul>
 		<p>

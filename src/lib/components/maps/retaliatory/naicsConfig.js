@@ -53,15 +53,24 @@ export const DEFAULTS = {
 	estimates2: 'est'
 };
 
-// Percent maps use a virtual column "<column>_nz" in which 0 becomes null, so
-// counties with no exposed jobs (or none published) are grey, like no data:
-// that grey area is what "Published only" leaves out.
-const NZ = '_nz';
+// Percent maps distinguish three cases with a virtual column "<column>_z":
+//   0     -> "0%": no business in any exposed industry (white)
+//   null  -> "no data": exposed businesses exist but their jobs aren't
+//            published ("Published only" maps), or the county has no value (grey)
+//   other -> coloured as usual
+// A published-only 0 is a real 0 only if the estimated value is 0 too.
+const Z = '_z';
 export function derive(data, column) {
-	if (!column.endsWith(NZ)) return null;
-	const base = data.cols[column.slice(0, -NZ.length)];
-	return base ? base.map((v) => (v === 0 ? null : v)) : null;
+	if (!column.endsWith(Z)) return null;
+	const name = column.slice(0, -Z.length);
+	const base = data.cols[name];
+	if (!base) return null;
+	if (!name.includes('_pub_')) return base;
+	const est = data.cols[name.replace('_pub_', '_est_')];
+	return base.map((v, i) => (v === 0 && est?.[i] !== 0 ? null : v));
 }
+
+export const ZERO_COLOUR = '#ffffff';
 
 const formatBreak = (metric) => (b) =>
 	metric === 'percent' ? `${+(b * 100).toFixed(2)}%` : b.toLocaleString('en-CA');
@@ -76,13 +85,17 @@ export function resolveSelection({ list, metric, detail, estimates }) {
 	return {
 		label: `${d.label} · ${e.label} · ${l.short}`,
 		description: `${isPercent ? 'Estimated % of employees' : 'Estimated number of employees'} (by work location) directly exposed to ${l.subject}: ${d.long}, ${e.long}`,
-		format: (v) => (v == null ? (isPercent ? '0 or no data' : 'No data') : isPercent ? formatPercent(v) : formatCount(v)),
+		format: (v) =>
+			v == null
+				? e.value === 'pub' ? 'No data (jobs not published)' : 'No data'
+				: v === 0 ? (isPercent ? '0% (no exposed businesses)' : '0') : isPercent ? formatPercent(v) : formatCount(v),
 		formatBreak: formatBreak(metric),
 		view: {
 			geo: 'county',
 			mode: isPercent ? 'fill' : 'circle',
-			column: `${d.value}_${l.code}_${e.value}_${isPercent ? 'pct' + NZ : 'jobs'}`,
-			noDataLabel: '0 or no data',
+			column: `${d.value}_${l.code}_${e.value}_${isPercent ? 'pct' + Z : 'jobs'}`,
+			zeroColour: ZERO_COLOUR,
+			zeroLabel: '0%',
 			breaks: (l.code === LISTS[0].code ? BREAKS : SECTOR_BREAKS)[key],
 			colours: GRADUATED_COLOURS,
 			sizes: US_SIZES
