@@ -53,6 +53,16 @@ export const DEFAULTS = {
 	estimates2: 'est'
 };
 
+// Percent maps use a virtual column "<column>_nz" in which 0 becomes null, so
+// counties with no exposed jobs (or none published) are grey, like no data:
+// that grey area is what "Published only" leaves out.
+const NZ = '_nz';
+export function derive(data, column) {
+	if (!column.endsWith(NZ)) return null;
+	const base = data.cols[column.slice(0, -NZ.length)];
+	return base ? base.map((v) => (v === 0 ? null : v)) : null;
+}
+
 const formatBreak = (metric) => (b) =>
 	metric === 'percent' ? `${+(b * 100).toFixed(2)}%` : b.toLocaleString('en-CA');
 
@@ -66,12 +76,13 @@ export function resolveSelection({ list, metric, detail, estimates }) {
 	return {
 		label: `${d.label} · ${e.label} · ${l.short}`,
 		description: `${isPercent ? 'Estimated % of employees' : 'Estimated number of employees'} (by work location) directly exposed to ${l.subject}: ${d.long}, ${e.long}`,
-		format: (v) => (v == null ? 'No data' : isPercent ? formatPercent(v) : formatCount(v)),
+		format: (v) => (v == null ? (isPercent ? '0 or no data' : 'No data') : isPercent ? formatPercent(v) : formatCount(v)),
 		formatBreak: formatBreak(metric),
 		view: {
 			geo: 'county',
 			mode: isPercent ? 'fill' : 'circle',
-			column: `${d.value}_${l.code}_${e.value}_${isPercent ? 'pct' : 'jobs'}`,
+			column: `${d.value}_${l.code}_${e.value}_${isPercent ? 'pct' + NZ : 'jobs'}`,
+			noDataLabel: '0 or no data',
 			breaks: (l.code === LISTS[0].code ? BREAKS : SECTOR_BREAKS)[key],
 			colours: GRADUATED_COLOURS,
 			sizes: US_SIZES

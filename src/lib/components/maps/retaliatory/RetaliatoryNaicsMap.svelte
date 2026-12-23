@@ -10,7 +10,7 @@
 	import { root } from '$lib/site/paths.js';
 	import { syncUrlState } from '$lib/utils/urlState.svelte.js';
 	import { UPDATED, US_VIEW } from './config.js';
-	import { COMPARE, DEFAULTS, DETAILS, ESTIMATES, GEOGRAPHIES, LISTS, METRICS, resolveSelection } from './naicsConfig.js';
+	import { COMPARE, DEFAULTS, DETAILS, ESTIMATES, GEOGRAPHIES, LISTS, METRICS, derive, resolveSelection } from './naicsConfig.js';
 
 	let sel = $state({ ...DEFAULTS });
 	const details = { values: DETAILS.map((d) => d.value) };
@@ -73,6 +73,7 @@
 	formatBreak={selection.formatBreak}
 	label={selection.label}
 	{compare}
+	{derive}
 	initialView={US_VIEW}
 	searchCountries="us"
 	basemapOptions={{ cities: 'populated-places-us.geojson', censusDivisions: false }}
@@ -123,7 +124,7 @@
 				<b>Hidden jobs.</b> The U.S. Bureau of Labor Statistics withholds employment for many small county
 				industries. <b>With estimates</b> fills them in (from establishment counts, state and county totals and County
 				Business Patterns), as on the main map. <b>Published only</b> counts them as zero: the lowest possible value,
-				not a better one.
+				not a better one. Grey counties have no exposed jobs on that map (or none published).
 			</li>
 		</ul>
 		<p>

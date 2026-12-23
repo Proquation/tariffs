@@ -7,7 +7,7 @@
 	 */
 	import { NO_DATA_COLOUR } from '$lib/maps/styleExpressions.js';
 
-	let { mode, breaks, colours, sizes = [], formatBreak = (b) => String(b) } = $props();
+	let { mode, breaks, colours, sizes = [], formatBreak = (b) => String(b), noDataLabel = 'no data' } = $props();
 
 	const BOX = 56;
 	const GAP = 1;
@@ -42,7 +42,7 @@
 			<text x={(i + 1) * (BOX + GAP) - GAP / 2} y="34" text-anchor="middle">{formatBreak(b)}</text>
 		{/each}
 		<rect x={5 * (BOX + GAP) + 16} y="0" width={BOX} height="18" fill={NO_DATA_COLOUR} />
-		<text x={5 * (BOX + GAP) + 16 + BOX / 2} y="34" text-anchor="middle">no data</text>
+		<text x={5 * (BOX + GAP) + 16 + BOX / 2} y="34" text-anchor="middle">{noDataLabel}</text>
 	</svg>
 {:else}
 	<svg width="300" height={circleHeight} role="img" aria-label="Map legend">
