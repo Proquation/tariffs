@@ -34,8 +34,9 @@
 </script>
 
 {#if mode === 'fill'}
-	{@const extra = zeroColour ? BOX + 16 : 0}
-	<svg width={5 * (BOX + GAP) + 80 + extra} height="40" role="img" aria-label="Map legend">
+	{@const extra = zeroColour ? BOX + 8 : 0}
+	{@const pad = zeroColour ? 10 : 16}
+	<svg width={5 * (BOX + GAP) + pad + BOX + 8 + extra} height="40" role="img" aria-label="Map legend">
 		{#each colours as colour, i}
 			<rect x={i * (BOX + GAP)} y="0" width={BOX} height="18" fill={colour} />
 		{/each}
@@ -43,11 +44,11 @@
 			<text x={(i + 1) * (BOX + GAP) - GAP / 2} y="34" text-anchor="middle">{formatBreak(b)}</text>
 		{/each}
 		{#if zeroColour}
-			<rect x={5 * (BOX + GAP) + 16} y="0.5" width={BOX - 1} height="17" fill={zeroColour} stroke={NO_DATA_COLOUR} />
-			<text x={5 * (BOX + GAP) + 16 + BOX / 2} y="34" text-anchor="middle">{zeroLabel}</text>
+			<rect x={5 * (BOX + GAP) + pad} y="0.5" width={BOX - 1} height="17" fill={zeroColour} stroke={NO_DATA_COLOUR} />
+			<text x={5 * (BOX + GAP) + pad + BOX / 2} y="34" text-anchor="middle">{zeroLabel}</text>
 		{/if}
-		<rect x={5 * (BOX + GAP) + 16 + extra} y="0" width={BOX} height="18" fill={NO_DATA_COLOUR} />
-		<text x={5 * (BOX + GAP) + 16 + extra + BOX / 2} y="34" text-anchor="middle">{noDataLabel}</text>
+		<rect x={5 * (BOX + GAP) + pad + extra} y="0" width={BOX} height="18" fill={NO_DATA_COLOUR} />
+		<text x={5 * (BOX + GAP) + pad + extra + BOX / 2} y="34" text-anchor="middle">{noDataLabel}</text>
 	</svg>
 {:else}
 	<svg width="300" height={circleHeight} role="img" aria-label="Map legend">

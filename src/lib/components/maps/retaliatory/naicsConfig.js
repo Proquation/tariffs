@@ -10,7 +10,7 @@
 // estimates: est (hidden cells estimated, as on the main map) | pub (published jobs only)
 import { base } from '$app/paths';
 import { GRADUATED_COLOURS } from '../exposure/config.js';
-import { GEOGRAPHIES as MAIN_GEOGRAPHIES, LISTS, US_SIZES, formatCount, formatPercent } from './config.js';
+import { GEOGRAPHIES as MAIN_GEOGRAPHIES, LISTS, US_SIZES, ZERO_COLOUR, formatCount, formatPercent } from './config.js';
 
 export { LISTS };
 
@@ -53,24 +53,19 @@ export const DEFAULTS = {
 	estimates2: 'est'
 };
 
-// Percent maps distinguish three cases with a virtual column "<column>_z":
-//   0     -> "0%": no business in any exposed industry (white)
-//   null  -> "no data": exposed businesses exist but their jobs aren't
-//            published ("Published only" maps), or the county has no value (grey)
-//   other -> coloured as usual
-// A published-only 0 is a real 0 only if the estimated value is 0 too.
+// Percent maps use a virtual column "<column>_z":
+//   With estimates: 0 = no business in any exposed industry (white, "0%").
+//   Published only: no estimates are used at all, so any county without
+//     published exposed jobs is "no data" (grey), whether its jobs are hidden
+//     or it has no exposed business.
 const Z = '_z';
 export function derive(data, column) {
 	if (!column.endsWith(Z)) return null;
 	const name = column.slice(0, -Z.length);
 	const base = data.cols[name];
 	if (!base) return null;
-	if (!name.includes('_pub_')) return base;
-	const est = data.cols[name.replace('_pub_', '_est_')];
-	return base.map((v, i) => (v === 0 && est?.[i] !== 0 ? null : v));
+	return name.includes('_pub_') ? base.map((v) => (v === 0 ? null : v)) : base;
 }
-
-export const ZERO_COLOUR = '#ffffff';
 
 const formatBreak = (metric) => (b) =>
 	metric === 'percent' ? `${+(b * 100).toFixed(2)}%` : b.toLocaleString('en-CA');
@@ -87,15 +82,14 @@ export function resolveSelection({ list, metric, detail, estimates }) {
 		description: `${isPercent ? 'Estimated % of employees' : 'Estimated number of employees'} (by work location) directly exposed to ${l.subject}: ${d.long}, ${e.long}`,
 		format: (v) =>
 			v == null
-				? e.value === 'pub' ? 'No data (jobs not published)' : 'No data'
+				? e.value === 'pub' ? 'No published data' : 'No data'
 				: v === 0 ? (isPercent ? '0% (no exposed businesses)' : '0') : isPercent ? formatPercent(v) : formatCount(v),
 		formatBreak: formatBreak(metric),
 		view: {
 			geo: 'county',
 			mode: isPercent ? 'fill' : 'circle',
 			column: `${d.value}_${l.code}_${e.value}_${isPercent ? 'pct' + Z : 'jobs'}`,
-			zeroColour: ZERO_COLOUR,
-			zeroLabel: '0%',
+			...(e.value === 'est' ? { zeroColour: ZERO_COLOUR, zeroLabel: '0%' } : { noDataLabel: 'no published data' }),
 			breaks: (l.code === LISTS[0].code ? BREAKS : SECTOR_BREAKS)[key],
 			colours: GRADUATED_COLOURS,
 			sizes: US_SIZES

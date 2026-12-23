@@ -192,6 +192,9 @@ export const COMPARE = [
 const margin = (v) => (Math.abs(v) < 0.0005 ? 'Even' : `${v > 0 ? 'R' : 'D'}+${(Math.abs(v) * 100).toFixed(1)}`);
 
 /** Resolve the UI selection to everything the map + legend need. */
+// Fill for counties with exactly 0 exposure (no business in any exposed industry)
+export const ZERO_COLOUR = '#ffffff';
+
 export function resolveSelection({ list, layer, metric }) {
 	const l = LISTS.find((x) => x.code === list) ?? LISTS[0];
 	const lay = LAYERS.find((x) => x.value === layer) ?? LAYERS[0];
@@ -215,11 +218,14 @@ export function resolveSelection({ list, layer, metric }) {
 		layer: lay,
 		label: `${lay.label} · ${lay.unit[key]} · ${l.short}`,
 		description: `${lay.lead[key]} directly exposed to ${l.subject} (as of ${l.asOf})`,
-		format: (v) => (v == null ? 'No data' : isPercent ? formatPercent(v) : formatCount(v)),
+		format: (v) => (v == null ? 'No data' : v === 0 ? (isPercent ? '0% (no exposure)' : '0') : isPercent ? formatPercent(v) : formatCount(v)),
 		formatBreak: formatBreak(metric),
 		view: {
 			geo: 'county',
 			mode: isPercent ? 'fill' : 'circle',
+			// counties with no exposure even after estimating hidden jobs: white
+			zeroColour: ZERO_COLOUR,
+			zeroLabel: '0%',
 			column: `${l.code}${lay.suffix[key]}`,
 			breaks: (l.code === LISTS[0].code ? lay.breaks : lay.sectorBreaks)[key],
 			colours: GRADUATED_COLOURS,
