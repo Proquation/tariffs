@@ -10,7 +10,8 @@
 	import ToggleGroup from '../ToggleGroup.svelte';
 	import { root } from '$lib/site/paths.js';
 	import { syncUrlState } from '$lib/utils/urlState.svelte.js';
-	import { UPDATED, US_VIEW } from './config.js';
+	import { onMount } from 'svelte';
+	import { UPDATED, US_VIEW, formatCount, formatPercent } from './config.js';
 	import { COMPARE, DEFAULTS, DETAILS, ESTIMATES, GEOGRAPHIES, LISTS, METRICS, derive, resolveSelection } from './naicsConfig.js';
 
 	let sel = $state({ ...DEFAULTS });
@@ -42,7 +43,48 @@
 				}
 			: null
 	);
+
+	// summary stats
+
+	//null state
+	let naicsData = $state(null);
+	
+	//async funcftion for getting the county data
+	onMount(async () => {
+		naicsData = await (await fetch(GEOGRAPHIES.county.data)).json();
+	});
+
+	function stats(detail) {
+		if (!naicsData) return null;
+		const key = `${detail}_${sel.list}_${sel.estimates}`;
+		const jobs = naicsData.cols[`${key}_jobs`] ?? [];
+		const pct = (naicsData.cols[`${key}_pct`] ?? []).filter((v) => v != null).sort((a, b) => a - b);
+		const q = (p) => (pct.length ? pct[Math.min(pct.length - 1, Math.floor(p * pct.length))] : null);
+		return {
+			naics: detail.slice(1),
+			total: jobs.reduce((s, v) => s + (v ?? 0), 0),
+			exposed: pct.filter((v) => v > 0).length,
+			zero: pct.filter((v) => v === 0).length,
+			median: q(0.5),
+			p90: q(0.9),
+			max: pct.at(-1)
+		};
+	}
+	const statsA = $derived(stats(sel.detail));
+	const statsB = $derived(comparing ? stats(sel.detail2) : null);
+
+	$inspect(sel.detail, sel.detail2);
 </script>
+
+{#snippet statLine(tag, s)}
+	<p>
+		{#if tag}<span class="side-tag">{tag}</span>{/if}
+		NAICS{s.naics} -
+		<b>{formatCount(Math.round(s.total))}</b> exposed jobs · {s.exposed.toLocaleString('en-CA')} counties exposed,
+		{s.zero.toLocaleString('en-CA')} {sel.estimates === 'pub' ? 'with no published data' : 'at 0%'} · median county
+		{formatPercent(s.median)}, 90th percentile {formatPercent(s.p90)}, max {formatPercent(s.max)}
+	</p>
+{/snippet}
 
 <MapPage
 	title="Counter-tariff exposure: 6-digit vs 4-digit industries"
@@ -63,7 +105,16 @@
 		<p><i>Experimental methods comparison, not for publication. Data updated {UPDATED}.</i></p>
 	{/snippet}
 
+	
 	{#snippet controls()}
+
+		{#if statsA}
+			<div class="stats">
+				{@render statLine(comparing ? 'A' : '', statsA)}
+				{#if statsB}{@render statLine('B', statsB)}{/if}
+			</div>
+		{/if}
+
 		<label class="control-label" for="naics-list">Goods:</label>
 		<select id="naics-list" bind:value={sel.list}>
 			{#each LISTS as l (l.code)}
@@ -148,5 +199,18 @@
 		font-size: 12px;
 		line-height: 18px;
 		text-align: center;
+	}
+
+	.stats {
+		margin: -6px 0 0px;
+		font-size: 8px;
+		line-height: 0.5;
+		color: var(--brandGray70, #4d4d4d);
+	}
+
+	.stats p {
+		margin: 0 0 2px;
+		font-size: 12px;
+		line-height: 0.8;
 	}
 </style>
