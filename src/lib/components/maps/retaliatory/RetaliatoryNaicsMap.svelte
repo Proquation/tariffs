@@ -58,13 +58,14 @@
 		if (!naicsData) return null;
 		const key = `${detail}_${sel.list}_${sel.estimates}`;
 		const jobs = naicsData.cols[`${key}_jobs`] ?? [];
-		const pct = (naicsData.cols[`${key}_pct`] ?? []).filter((v) => v != null).sort((a, b) => a - b);
+		const all = (naicsData.cols[`${key}_pct`] ?? []).filter((v) => v != null);
+		const pct = all.filter((v) => v > 0).sort((a, b) => a - b);   // counties with data only
 		const q = (p) => (pct.length ? pct[Math.min(pct.length - 1, Math.floor(p * pct.length))] : null);
 		return {
 			naics: detail.slice(1),
 			total: jobs.reduce((s, v) => s + (v ?? 0), 0),
 			exposed: pct.filter((v) => v > 0).length,
-			zero: pct.filter((v) => v === 0).length,
+			zero: all.filter((v) => v === 0).length,
 			median: q(0.5),
 			p90: q(0.9),
 			max: pct.at(-1)
@@ -102,8 +103,8 @@
 	basemapOptions={{ cities: 'populated-places-us.geojson', censusDivisions: false }}
 >
 	{#snippet byline()}
-		<p><i>Experimental methods comparison, not for publication. Data updated {UPDATED}.</i></p>
-	{/snippet}
+<p><i>Experimental methods comparison of employees (work) by 4 and 6 digit NAICS industries.
+	QCEW 2024 for published jobs only. QCEW totals helped by CBP for hidden/suppressed jobs estimates. </i></p>	{/snippet}
 
 	
 	{#snippet controls()}

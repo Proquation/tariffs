@@ -20,8 +20,9 @@ export const DETAILS = [
 ];
 
 export const ESTIMATES = [
-	{ value: 'est', label: 'With estimates', long: 'hidden jobs estimated' },
-	{ value: 'pub', label: 'Published only', long: 'published jobs only' }
+	
+	{ value: 'pub', label: 'Published only', long: 'published jobs only' },
+	{ value: 'est', label: 'With estimates', long: 'hidden jobs estimated' }
 ];
 
 export const METRICS = [
@@ -48,7 +49,7 @@ export const DEFAULTS = {
 	list: LISTS[0].code,
 	metric: 'percent',
 	detail: 'n6',
-	estimates: 'est',
+	estimates: 'pub',
 	detail2: 'n4'
 };
 
