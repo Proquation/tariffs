@@ -30,8 +30,8 @@ export const METRICS = [
 ];
 
 export const COMPARE = [
-	{ value: 'on', label: 'Side by side' },
-	{ value: 'off', label: 'One map' }
+	{ value: 'on', label: 'Two' },
+	{ value: 'off', label: 'One' }
 ];
 
 export const GEOGRAPHIES = {
@@ -49,8 +49,7 @@ export const DEFAULTS = {
 	metric: 'percent',
 	detail: 'n6',
 	estimates: 'est',
-	detail2: 'n4',
-	estimates2: 'est'
+	detail2: 'n4'
 };
 
 // Percent maps use a virtual column "<column>_z":
@@ -79,7 +78,7 @@ export function resolveSelection({ list, metric, detail, estimates }) {
 	const key = isPercent ? 'percent' : 'count';
 	return {
 		label: `${d.label} · ${e.label} · ${l.short}`,
-		description: `${isPercent ? 'Estimated % of employees' : 'Estimated number of employees'} (by work location) directly exposed to ${l.subject}: ${d.long}, ${e.long}`,
+		description: `${isPercent ? 'Estimated % of employees' : 'Estimated number of employees'} (by work location) directly exposed to ${l.subject}, ${e.long}`,
 		format: (v) =>
 			v == null
 				? e.value === 'pub' ? 'No published data' : 'No data'

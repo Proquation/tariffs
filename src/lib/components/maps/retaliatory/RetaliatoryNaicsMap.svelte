@@ -1,8 +1,9 @@
 <!--
 	6-digit vs 4-digit industry detail for the counter-tariff exposure map,
-	side by side, each with or without estimates for hidden QCEW cells.
-	State is mirrored to the URL, e.g.
-	/mt/retaliatory/naics?detail2=n6&estimates2=pub   (6-digit with vs without estimates)
+	side by side. Goods, display and hidden jobs (with estimates / published
+	only) apply to both maps; each map has its own industry detail. One legend:
+	both maps share the same scale. State is mirrored to the URL, e.g.
+	/mt/retaliatory/naics?estimates=pub
 -->
 <script>
 	import MapPage from '../MapPage.svelte';
@@ -14,35 +15,21 @@
 
 	let sel = $state({ ...DEFAULTS });
 	const details = { values: DETAILS.map((d) => d.value) };
-	const estimates = { values: ESTIMATES.map((e) => e.value) };
 	syncUrlState(
 		sel,
 		{
 			compare: { values: COMPARE.map((c) => c.value) },
 			list: { values: LISTS.map((l) => l.code) },
 			metric: { values: METRICS.map((m) => m.value) },
+			estimates: { values: ESTIMATES.map((e) => e.value) },
 			detail: details,
-			estimates: estimates,
-			detail2: details,
-			estimates2: estimates
+			detail2: details
 		},
 		DEFAULTS
 	);
 
-	// Both maps show the same goods and display; each has its own detail and estimates.
-	const sideA = {
-		get detail() { return sel.detail; }, set detail(v) { sel.detail = v; },
-		get estimates() { return sel.estimates; }, set estimates(v) { sel.estimates = v; }
-	};
-	const sideB = {
-		get detail() { return sel.detail2; }, set detail(v) { sel.detail2 = v; },
-		get estimates() { return sel.estimates2; }, set estimates(v) { sel.estimates2 = v; }
-	};
-
 	const selection = $derived(resolveSelection(sel));
-	const selectionB = $derived(
-		resolveSelection({ list: sel.list, metric: sel.metric, detail: sel.detail2, estimates: sel.estimates2 })
-	);
+	const selectionB = $derived(resolveSelection({ ...sel, detail: sel.detail2 }));
 	const comparing = $derived(sel.compare === 'on');
 	const compare = $derived(
 		comparing
@@ -57,15 +44,8 @@
 	);
 </script>
 
-{#snippet pickers(side)}
-	<p class="control-label">Industry detail:</p>
-	<ToggleGroup label="Industry detail" options={DETAILS} bind:value={side.detail} />
-	<p class="control-label">Hidden jobs:</p>
-	<ToggleGroup label="Hidden jobs" options={ESTIMATES} bind:value={side.estimates} />
-{/snippet}
-
 <MapPage
-	title="U.S. exposure to Canada's counter-tariffs: 6-digit vs 4-digit industries"
+	title="Counter-tariff exposure: 6-digit vs 4-digit industries"
 	geographies={GEOGRAPHIES}
 	view={selection.view}
 	format={selection.format}
@@ -73,74 +53,88 @@
 	formatBreak={selection.formatBreak}
 	label={selection.label}
 	{compare}
+	sharedLegend
 	{derive}
 	initialView={US_VIEW}
 	searchCountries="us"
 	basemapOptions={{ cities: 'populated-places-us.geojson', censusDivisions: false }}
 >
 	{#snippet byline()}
-		<p>
-			<i>Experimental methods comparison, not for publication. Data updated {UPDATED}.</i>
-		</p>
+		<p><i>Experimental methods comparison, not for publication. Data updated {UPDATED}.</i></p>
 	{/snippet}
 
 	{#snippet controls()}
-		<p class="control-label">Compare two views:</p>
-		<ToggleGroup label="Compare" options={COMPARE} bind:value={sel.compare} />
-
-		<label class="control-label" for="naics-list">Select the goods subject to Canada's counter-tariffs:</label>
+		<label class="control-label" for="naics-list">Goods:</label>
 		<select id="naics-list" bind:value={sel.list}>
 			{#each LISTS as l (l.code)}
 				<option value={l.code}>{l.label}</option>
 			{/each}
 		</select>
 
-		<p class="control-label">Choose how to display employees (work):</p>
-		<ToggleGroup label="Display" options={METRICS} bind:value={sel.metric} />
+		<p class="control-label">Hidden jobs (both maps):</p>
+		<ToggleGroup label="Hidden jobs" options={ESTIMATES} bind:value={sel.estimates} />
 
+		<p class="control-label">Industry detail:</p>
+		<div class="row">
+			{#if comparing}<span class="side-tag">A</span>{/if}
+			<ToggleGroup label="Industry detail, map A" options={DETAILS} bind:value={sel.detail} />
+		</div>
 		{#if comparing}
-			<h3 class="side-heading"><span class="side-tag">A</span> <span class="wide">Left</span><span class="narrow">Top</span> map</h3>
-			{@render pickers(sideA)}
-			<h3 class="side-heading"><span class="side-tag">B</span> <span class="wide">Right</span><span class="narrow">Bottom</span> map</h3>
-			{@render pickers(sideB)}
-		{:else}
-			{@render pickers(sideA)}
+			<div class="row">
+				<span class="side-tag">B</span>
+				<ToggleGroup label="Industry detail, map B" options={DETAILS} bind:value={sel.detail2} />
+			</div>
 		{/if}
+
+		<div class="pair">
+			<div>
+				<p class="control-label">Display:</p>
+				<ToggleGroup label="Display" options={METRICS} bind:value={sel.metric} />
+			</div>
+			<div>
+				<p class="control-label">Maps:</p>
+				<ToggleGroup label="Compare" options={COMPARE} bind:value={sel.compare} />
+			</div>
+		</div>
 	{/snippet}
 
 	{#snippet notes()}
 		<p>
-			A methods check for the <a href="{root}/retaliatory">counter-tariff exposure map</a>. Both maps show employees
-			(by work location) in industries that make tariffed goods, weighted by the industry's tariffed exports to Canada
-			÷ its exports to the world. They differ in two ways:
+			A methods check for the <a href="{root}/retaliatory">counter-tariff exposure map</a>: employees (by work
+			location) in industries that make tariffed goods, weighted by the industry's tariffed exports to Canada ÷ its
+			exports to the world.
 		</p>
 		<ul>
 			<li>
 				<b>Industry detail.</b> <b>6-digit</b> (the main map) weights each detailed industry, e.g. motor homes.
-				<b>4-digit</b> weights whole industry groups, e.g. motor vehicle bodies and trailers, so the weight is averaged
-				over tariffed and untariffed industries in the group. Fewer county figures are hidden at 4 digits.
+				<b>4-digit</b> weights whole industry groups, e.g. motor vehicle bodies and trailers, averaging tariffed and
+				untariffed industries.
 			</li>
 			<li>
-				<b>Hidden jobs.</b> The U.S. Bureau of Labor Statistics withholds employment for many small county
-				industries. <b>With estimates</b> fills them in (from establishment counts, state and county totals and County
-				Business Patterns), as on the main map. <b>Published only</b> counts them as zero: the lowest possible value,
-				not a better one. On "With estimates" maps, white counties (0%) have no business in any exposed industry. "Published only"
-			maps use no estimates at all: every county without published exposed jobs is grey (no published data).
+				<b>Hidden jobs.</b> <b>With estimates</b> fills in county jobs the Bureau of Labor Statistics withholds, as on
+				the main map; white counties (0%) have no business in any exposed industry. <b>Published only</b> uses no
+				estimates: every county without published exposed jobs is grey.
 			</li>
 		</ul>
-		<p>
-			Suggested comparisons: 6-digit vs 4-digit (with estimates) for the effect of industry detail; one detail with vs
-			without estimates for how much of each county's value is estimated. All four versions share one colour scale.
-		</p>
 	{/snippet}
 </MapPage>
 
 <style>
-	.side-heading {
-		margin: 22px 0 0;
-		padding-top: 10px;
-		border-top: 1px dashed var(--brandGray);
-		font-size: 18px;
+	.row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 6px;
+	}
+
+	.row :global(> :last-child) {
+		flex: 1;
+	}
+
+	.pair {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 12px;
 	}
 
 	.side-tag {
@@ -154,19 +148,5 @@
 		font-size: 12px;
 		line-height: 18px;
 		text-align: center;
-		vertical-align: 2px;
-	}
-
-	.narrow {
-		display: none;
-	}
-
-	@media (max-width: 840px) {
-		.wide {
-			display: none;
-		}
-		.narrow {
-			display: inline;
-		}
 	}
 </style>

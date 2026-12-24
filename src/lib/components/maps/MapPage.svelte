@@ -42,7 +42,10 @@
 		/** short name of the main map, shown on it in comparison mode */
 		label = '',
 		/** optional second map: { view, format, description, formatBreak, label } */
-		compare = null
+		compare = null,
+		/** comparison mode: both maps share one scale, so show a single legend
+		 *  (the main map's description and legend, without the A/B labels) */
+		sharedLegend = false
 	} = $props();
 
 	let hovered = $state(null);
@@ -72,17 +75,19 @@
 			</section>
 
 			<section class="legend">
-				{#if compare}<p class="map-tag"><span class="tag">A</span> {label}</p>{/if}
+				{#if compare && !sharedLegend}<p class="map-tag"><span class="tag">A</span> {label}</p>{/if}
 				<p class="description">{description}</p>
 				<Legend mode={view.mode} breaks={view.breaks} colours={view.colours} sizes={view.sizes} {formatBreak} noDataLabel={view.noDataLabel} zeroColour={view.zeroColour} zeroLabel={view.zeroLabel} />
 			</section>
 
 			{#if compare}
+				{#if !sharedLegend}
 				<section class="legend">
 					<p class="map-tag"><span class="tag">B</span> {compare.label}</p>
 					<p class="description">{compare.description}</p>
 					<Legend mode={compare.view.mode} breaks={compare.view.breaks} colours={compare.view.colours} sizes={compare.view.sizes} formatBreak={compare.formatBreak} noDataLabel={compare.view.noDataLabel} zeroColour={compare.view.zeroColour} zeroLabel={compare.view.zeroLabel} />
 				</section>
+				{/if}
 
 				<p class="hovered" aria-live="polite">
 					<i>Hovered area</i>:
