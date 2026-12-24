@@ -82,6 +82,7 @@
 	const fillColumnsApplied = {}; // geo -> Set(column)
 	const circleColumnShown = {}; // geo -> column
 	let hoverTarget = null; // { source, sourceLayer, id }
+	let linkedTarget = null; // area highlighted from another map (comparison mode)
 	let pendingMouse = null;
 	let hoverFrame = 0;
 	let syncing = false; // true while setCamera() moves the map, so it isn't echoed back
@@ -229,7 +230,7 @@
 		columnValues(data, column);
 		const value = valueOf(data, id, column);
 		const name = i === undefined ? null : (data.names?.[i] ?? null);
-		hovered = { id, name, value };
+		hovered = { id, name, value, x: e.point.x, y: e.point.y };
 		tooltip = { x: e.point.x, y: e.point.y, name, text: format(value, view), flip: e.point.x > container.clientWidth - 200 };
 	}
 
@@ -252,7 +253,15 @@
 			map.addLayer(
 				{
 					id: L.hover, type: 'fill', ...src, layout: hidden,
-					paint: { 'fill-color': BRAND.darkBlue, 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.5, 0] }
+					paint: {
+						'fill-color': BRAND.darkBlue,
+						'fill-opacity': [
+							'case',
+							['any', ['boolean', ['feature-state', 'hover'], false], ['boolean', ['feature-state', 'linked'], false]],
+							0.5,
+							0
+						]
+					}
 				},
 				ANCHORS.lines
 			);
@@ -287,6 +296,31 @@
 		columnValues(data, view.column);
 		const i = data.index.get(id);
 		return { name: i === undefined ? null : (data.names?.[i] ?? null), value: valueOf(data, id, view.column) };
+	}
+
+	/**
+	 * Highlight an area hovered on another (synced) map, with a tooltip at the
+	 * same screen position: `at` = { x, y } from that map's `hovered`.
+	 * highlight(null) removes it.
+	 */
+	export function highlight(id, at = null) {
+		if (!map) return;
+		if (linkedTarget) {
+			map.setFeatureState(linkedTarget, { linked: false });
+			linkedTarget = null;
+			if (!hoverTarget) tooltip = null;
+		}
+		if (id == null) return;
+		const geo = view.geo;
+		linkedTarget = { source: ids(geo).areas, sourceLayer: geographies[geo].sourceLayer, id };
+		map.setFeatureState(linkedTarget, { linked: true });
+		if (at && !hoverTarget) {
+			const found = lookup(id);
+			tooltip = {
+				x: at.x, y: at.y, name: found?.name ?? null, text: format(found?.value ?? null, view),
+				flip: at.x > container.clientWidth - 200
+			};
+		}
 	}
 
 	export function flyTo(lon, lat, zoom = 11) {

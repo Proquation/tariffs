@@ -53,6 +53,16 @@
 	let mapA = $state();
 	let mapB = $state();
 
+	// Comparison: the area under the pointer on one map is highlighted on the other
+	$effect(() => {
+		const h = hovered;
+		if (compare) mapB?.highlight(h?.id ?? null, h);
+	});
+	$effect(() => {
+		const h = hoveredB;
+		if (compare) mapA?.highlight(h?.id ?? null, h);
+	});
+
 	// Comparison readout: the area under the pointer (on either map) and its value on both
 	const readout = $derived.by(() => {
 		if (!compare) return null;
